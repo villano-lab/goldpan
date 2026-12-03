@@ -209,19 +209,29 @@ def _read_files(files: dict, requested: list, detector: int) -> dict:
 @status(DONE)
 def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, cache: bool = True, refresh: bool = False,
          verbose: bool = True, files: Union[str, Callable, None] = None, phonon_channels: Optional[Sequence[str]] = None,
-         all_files: bool = False) -> RQData:
+         all_files: bool = False, analysis=None) -> RQData:
     """All the requested RQs of every series of `dataset`, concatenated (see the module documentation).
 
     `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. `rqs`: branch names, patterns
     and `P*` names. `detector`: the number `N` of the `zip<N>` tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
     are (default `$GOLDPAN_RQ_FILES`), see `find_file`. `cache=False` bypasses the cache and `refresh=True` reads again and
     replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one;
-    `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`."""
+    `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
+
+    `analysis`: an analysis repository (`goldpan.analysis.load`). `dataset` may then also be the name of one of its datasets, and
+    its `analysis.toml` supplies `phonon_channels`, and `files` and `detector` where neither the call nor the environment does."""
     t0 = time.time()
+    listed = dataset
+    if analysis is not None:
+        if isinstance(dataset, str) and dataset in analysis.datasets():
+            listed = analysis.dataset(dataset)
+        phonon_channels = phonon_channels if phonon_channels is not None else analysis.rq.phonon_channels
+        files = files if files is not None else (os.environ.get(ENV_FILES) or analysis.rq.files)
+        detector = detector if detector is not None else (os.environ.get(ENV_DETECTOR) or analysis.rq.detector)
     requested = expand_branches(rqs, phonon_channels)
     detector = _detector(detector)
     found, skipped = {}, []
-    for series in series_list(dataset):
+    for series in series_list(listed):
         if all_files:
             path = find_files(series, files) or None
         else:

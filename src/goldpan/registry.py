@@ -268,7 +268,9 @@ class Registry:
 @status(DONE)
 def load(*folders, use_environment: bool = True) -> Registry:
     """The `Registry` of the TOML files in **one** folder: the one given, or else the one named by the environment variable
-    `GOLDPAN_REGISTRY` (unless `use_environment` is false). An empty registry if there is neither. There is exactly one registry
+    `GOLDPAN_REGISTRY`, or the folder `registry/` of the analysis repository that `GOLDPAN_ANALYSIS` names (see
+    `goldpan.analysis`; the environment is not read if `use_environment` is false). An empty registry if there is none; `ValueError`
+    if the two variables name different registries. There is exactly one registry
     per analysis, so `ValueError` for two folders, for an environment variable that holds several, and for a folder given that
     is not the one the environment variable names; also for a folder that does not exist, a file that is not valid, or a name
     that two files define."""
@@ -281,6 +283,14 @@ def load(*folders, use_environment: bool = True) -> Registry:
     if folders and env and Path(folders[0]).expanduser().resolve() != Path(env).expanduser().resolve():
         raise ValueError(f"two registries: the folder given ({str(folders[0])!r}) is not the one {ENV_VAR} names ({env!r}); "
                          f"use one registry (unset {ENV_VAR} or give the same folder)")
+    analysis = os.environ.get("GOLDPAN_ANALYSIS", "").strip() if use_environment and not folders else ""
+    if analysis:
+        inside = Path(analysis).expanduser() / "registry"
+        if inside.is_dir():
+            if env and Path(env).expanduser().resolve() != inside.resolve():
+                raise ValueError(f"two registries: {ENV_VAR} names {env!r}, and the analysis in GOLDPAN_ANALYSIS has its own "
+                                 f"({str(inside)!r}); unset one")
+            env = str(inside)
     folder = folders[0] if folders else (env or None)
     return Registry([] if folder is None else [FolderSource(folder)])
 
