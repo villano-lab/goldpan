@@ -22,6 +22,7 @@ The maintainer is Anthony Villano (@villaa).
 
 ## Rules
 
+- **goldpan is general machinery.** If something names a detector, channel, RQ or series, or carries a tuned number (a threshold, a window), it does not go into goldpan: it belongs to an analysis repository (`goldpan.analysis`). Some older pieces still break this rule and are to be deprecated, not extended.
 - Branches and merging: `CONTRIBUTING.md`. Never commit to `main` or `develop`, never force-push, merge commits only. **An agent never merges a pull request without the maintainer's explicit go-ahead, and never pushes a release tag (`vX.Y.Z`): it publishes to PyPI, which cannot be undone.**
 - A line under `[Unreleased]` in `CHANGELOG.md` for any change a user would notice. Only a `release/*` or `hotfix/*` branch changes the version.
 - Write commit messages that say what changed and why. If an AI assistant helped, add a `Co-Authored-By:` trailer naming it.

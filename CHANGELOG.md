@@ -6,6 +6,10 @@ goldpan was the folder `python/` of [NSDF-Data](https://github.com/villano-lab/N
 
 ## [Unreleased]
 
+### Added
+
+- **Analysis repositories** (`goldpan.analysis`). What belongs to one analysis (named datasets, cut functions, detector registry, where its RQ files are and what `P*` stands for) lives in a folder of its own, described by `analysis.toml`; `analysis.load(folder)` or the variable `GOLDPAN_ANALYSIS` reads it. `datasets.json` has the format of the collaboration's `rqdata`, so existing series lists work as they are. `rqdata.load` takes `analysis=` and then accepts a dataset name. `GOLDPAN_ANALYSIS` also supplies the `registry/` inside it to `registry.load`. Nothing existing changes without these.
+
 ### Changed
 
 - **There is one registry per analysis** (task 70 of NSDF-Data). `goldpan.registry.load` takes exactly one folder: two folders are a `ValueError`, `GOLDPAN_REGISTRY` names one folder (it no longer adds to the folders given, and a list separated like `PATH` is refused), and a folder given that differs from the one the variable names is refused too. The dataset definition's `[dataset] registry` is one folder (`registry = "../goldreg-R76"`; a list of one still works, a list of several is an error), and `FORMAT_VERSION` of the dataset definition is 8. A detector that two analyses share is copied into the second registry (its `evidence` says where from). The registries of the Run 76 and Z7 analyses are `goldreg-R76` and `goldreg-Z7`. Breaking for a definition or a script that names two registry folders: give one, with the records copied into it.
