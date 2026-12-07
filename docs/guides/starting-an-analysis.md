@@ -49,6 +49,17 @@ keep = toy.cuts.random_triggers(data) & toy.cuts.quiet(data)
 print(keep.sum(), "of", toy.cuts.random_triggers(data).sum(), "random triggers are quiet")
 ```
 
+`analysis.load(".")` reads the analysis repository in the folder you are in (`"."`; a full path such as `"~/my-analysis"` works from anywhere) and returns an object for working with it. `toy` is only a variable name. The call itself reads `analysis.toml` and no data; the object then gives you:
+
+| | |
+|---|---|
+| `toy.name`, `toy.rq` | the name, and where the files are, the detector number and the channels |
+| `toy.datasets()` | the named lists of `datasets.json` |
+| `toy.cuts` | your cut functions |
+| `toy.registry` | the readouts and detectors of `registry/` |
+
+Passing `analysis=toy` to `rqdata.load` tells it where to look.
+
 `"example_list"` is a **dataset name**, and an arbitrary one: `goldpan` reads nothing into it. `datasets.json` says that it stands for the two series listed in `series_example_list.csv`. Your datasets can be called anything, such as `calibration` or `quiet_week` ({doc}`making-a-dataset`).
 
 The **series names are invented** too. They imitate SuperCDMS names, two digits for the facility, then the date `YYMMDD`, `_` and the time `HHMMSS`, so `99261201_010000` reads as 1 December 2026 at 01:00:00. No data were taken then, and `99` marks them as made up. `goldpan` does not require that form and reads nothing from a name: a series can be called anything made of letters, digits, `_`, `-`, `+` and `.`.
