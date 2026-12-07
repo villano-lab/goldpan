@@ -79,8 +79,10 @@ def test_a_list_of_series_and_a_csv_are_concatenated_in_order(env, tmp_path):
 def test_a_series_with_no_file_is_skipped_and_listed(env):
     data = load_([SERIES[0], "24260101_000000"], verbose=False)
     assert data.skipped == ("24260101_000000",) and list(data.files) == [SERIES[0]]
-    empty = load_("24260101_000000", verbose=False)
+    empty = load_(["24260101_000000"], verbose=False)
     assert len(empty["series"]) == 0 and empty.skipped == ("24260101_000000",)
+    with pytest.raises(ValueError, match="no file for a series '24260101_000000'"):       # one name alone: likely a typing mistake
+        load_("24260101_000000", verbose=False)
 
 
 def test_a_branch_the_file_does_not_have_is_nan(env):
@@ -186,11 +188,24 @@ def test_find_file_takes_the_last_match_and_wants_series_in_the_pattern(env):
 
 def test_a_bad_dataset_or_detector_is_refused(env):
     with pytest.raises(ValueError, match="neither a series name"):
-        load_("not-a-series")
+        load_("no/such/list.csv")
+    with pytest.raises(ValueError, match="neither a series name"):
+        load_("missing.csv")
     with pytest.raises(ValueError, match="not series names"):
-        load_(["24260424_145101", "bogus"])
+        load_(["24260424_145101", "two words"])
     with pytest.raises(ValueError, match="whole number"):
         load_(SERIES[0], detector="seven")
+
+
+def test_a_series_may_have_any_simple_name_and_a_pattern_narrows_it(env):
+    tmp, root, dumps = env
+    write_file(root, "run-7.cal_A", dumps[0])
+    assert load_("run-7.cal_A", verbose=False).skipped == () and rqdata.series_list(["run-7.cal_A", "42"]) == ["run-7.cal_A", "42"]
+    assert rqdata.series_list("24260424_145101", pattern=r"\d{8}_\d{4,6}") == [SERIES[0]]
+    for bad in ("a b", "*", "../x", "x.CSV", ""):
+        assert not rqdata.SERIES_NAME.match(bad), bad
+    with pytest.raises(ValueError, match="series_pattern"):
+        rqdata.series_list(["run-7"], pattern=r"\d{8}_\d{4,6}")
 
 
 def test_expand_branches_replaces_p_star_once_per_name_and_keeps_the_order():

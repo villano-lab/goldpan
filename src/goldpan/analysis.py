@@ -22,6 +22,7 @@ number, live in the analysis repository, which is versioned by itself and may be
     format_version = 1
     name = "my-analysis"
     requires_goldpan = ">=0.4"                  # optional: an older goldpan warns
+    series_pattern = '\\d{8}_\\d{4,6}'            # optional: what a series name of this experiment looks like
 
     [rq]                                        # optional, and so is every key of it
     files = "/data/*_{series}.root"             # see goldpan.rqdata.find_file
@@ -31,7 +32,8 @@ number, live in the analysis repository, which is versioned by itself and may be
     [cuts]
     module = "cuts"                             # the folder or .py file of the cut functions; "cuts" if there is one
 
-Unknown keys are errors. For `files` and `detector`, what is given in the call wins over the environment (`GOLDPAN_RQ_FILES`,
+`series_pattern` is a regular expression that a series name must fit as a whole; with it, a mistyped name is caught. Without it
+any simple name is a series (`goldpan.rqdata.SERIES_NAME`). Unknown keys are errors. For `files` and `detector`, what is given in the call wins over the environment (`GOLDPAN_RQ_FILES`,
 `GOLDPAN_RQ_DETECTOR`), which wins over `analysis.toml`.
 
 **Datasets.** `datasets.json` maps a name to `{"csv": ..., "description": ..., "created": ...}`, the CSV path relative to the
@@ -125,10 +127,10 @@ def _rq_settings(where: str, table) -> RQSettings:
 
 
 class Analysis:
-    """One analysis repository, as read by `load`: `.folder`, `.name`, `.rq`, `.registry`, `.cuts` and the datasets."""
+    """One analysis repository, as read by `load`: `.folder`, `.name`, `.series_pattern`, `.rq`, `.registry`, `.cuts` and the datasets."""
 
-    def __init__(self, folder: Path, name: str, rq: RQSettings, cuts_module: Optional[str]):
-        self.folder, self.name, self.rq = folder, name, rq
+    def __init__(self, folder: Path, name: str, rq: RQSettings, cuts_module: Optional[str], series_pattern: Optional[str] = None):
+        self.folder, self.name, self.rq, self.series_pattern = folder, name, rq, series_pattern
         self._cuts_name, self._cuts, self._registry = cuts_module, None, None
 
     def __repr__(self) -> str:
@@ -201,10 +203,10 @@ class Analysis:
     def make_dataset(self, name: str, csv_path, description: str = "", overwrite: bool = False) -> DatasetEntry:
         """Register the CSV `csv_path` (a `series` column) as the dataset `name` in `datasets.json`. The CSV must be inside the
         analysis folder, so that the dataset works from any clone. A name that exists is refused unless `overwrite`."""
-        from .rqdata import SERIES_NAME, series_list
+        from .rqdata import series_list
         if not DATASET_NAME.match(name):
             raise ValueError(f"use letters, digits, _, + or - in dataset names, not {name!r}")
-        if SERIES_NAME.match(name):
+        if self.series_pattern and re.fullmatch(self.series_pattern, name):
             raise ValueError(f"{name!r} looks like a series name, not a dataset name")
         entries = self._entries()
         if name in entries and not overwrite:
@@ -214,9 +216,11 @@ class Analysis:
         if not path.is_relative_to(self.folder):
             raise ValueError(f"{path} is outside the analysis folder {self.folder}: put the CSV in it")
         series = series_list(path)
-        bad = [s for s in series if not SERIES_NAME.match(s)]
-        if not series or bad:
-            raise ValueError(f"{path} must list series names (like 24260424_145101){f', not {bad[:5]}' if bad else ''}")
+        if not series:
+            raise ValueError(f"{path} lists no series")
+        if name in series:
+            raise ValueError(f"{name!r} is a series name in {path.name}: give the dataset another name")
+        series_list(series, self.series_pattern)                       # every name is checked
         entries[name] = {"csv": path.relative_to(self.folder).as_posix(), "description": description,
                          "created": time.strftime("%Y-%m-%d")}
         self._write_entries(entries)
@@ -253,16 +257,22 @@ def load(folder=None) -> Analysis:
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{manifest}: not valid TOML: {e}") from None
     where = str(manifest)
-    _unknown(where, table, {"format_version", "name", "requires_goldpan", "rq", "cuts"})
+    _unknown(where, table, {"format_version", "name", "requires_goldpan", "series_pattern", "rq", "cuts"})
     if table.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"{where}: format_version must be {FORMAT_VERSION}, not {table.get('format_version')!r}")
     name = table.get("name")
     if not (isinstance(name, str) and name.strip()):
         raise ValueError(f"{where}: needs a name")
     _check_requires(where, table.get("requires_goldpan"))
+    series_pattern = table.get("series_pattern")
+    if series_pattern is not None:
+        try:
+            re.compile(series_pattern)
+        except (re.error, TypeError):
+            raise ValueError(f"{where}: series_pattern must be a regular expression, not {series_pattern!r}") from None
     cuts = table.get("cuts", {})
     _unknown(f"{where} [cuts]", cuts, {"module"})
     module = cuts.get("module")
     if module is not None and not (isinstance(module, str) and module.isidentifier()):
         raise ValueError(f"{where} [cuts]: module must be the name of a folder or .py file in the analysis folder, not {module!r}")
-    return Analysis(folder, name, _rq_settings(where, table.get("rq", {})), module)
+    return Analysis(folder, name, _rq_settings(where, table.get("rq", {})), module, series_pattern)
