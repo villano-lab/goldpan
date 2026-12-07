@@ -8,6 +8,7 @@ goldpan is the pulse-analysis library of the NSDF-Data project (SuperCDMS-type d
 
 - `src/goldpan/`: the package. `src/pulse_*.py` are the flat names of the first versions, thin aliases of the package (`goldpan.legacy`), kept for the existing notebooks and to be removed. `src/check_environment.py` is the environment check that NSDF-Data's first-analysis guide imports.
 - `tests/`: the tests of the library. `tests/data/` and `tests/synthetic_series.py` are small made-up data; there is no detector data in this repository.
+- `examples/analysis-template/`: an analysis repository of invented data that the guides tell people to copy; `tests/test_example_analysis.py` runs it. Change it and the guides in `docs/guides/` together.
 - `tools/check_release.py`: the release checker the publish workflow runs.
 
 What is **not** here, and stays in NSDF-Data: the detector registry (`registry/`: data, not code, to become repositories of its own), the analysis notebooks (`data_analysis/`), the student guides and notes, and the reduction package `goldsluice/`, which depends on goldpan. **Nothing in goldpan may depend on any of them.**

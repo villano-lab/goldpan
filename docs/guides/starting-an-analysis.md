@@ -1,0 +1,92 @@
+# Start an analysis repository
+
+`goldpan` holds general machinery only. What belongs to one analysis lives in a folder of its own, the **analysis repository**: where the data are, the channel names, the named datasets, the cuts and their numbers. The rule: if something names a detector, a channel, a quantity or a series, or is a number you tuned, it goes in the analysis repository.
+
+This page makes one from the example in [`examples/analysis-template`](https://github.com/villano-lab/goldpan/tree/develop/examples/analysis-template), whose data are invented. Then {doc}`making-a-dataset` and {doc}`writing-a-cut`.
+
+You need Python 3.12 or newer, Git, and goldpan 0.4 or newer with the ROOT extra:
+
+```bash
+python -m pip install "goldpan[root]>=0.4" pytest
+```
+
+## 1. Copy the example
+
+```bash
+git clone https://github.com/villano-lab/goldpan
+```
+
+```bash
+cp -r goldpan/examples/analysis-template my-analysis
+```
+
+```bash
+cd my-analysis
+```
+
+## 2. Try it before changing it
+
+Write the invented data (into `~/toy-rq`):
+
+```bash
+python make_example_data.py
+```
+
+Run the tests of the repository:
+
+```bash
+python -m pytest tests -q
+```
+
+Then, in Python, started in the same folder:
+
+```python
+from goldpan import analysis, rqdata
+
+toy = analysis.load(".")
+data = rqdata.load("first_day", toy.cuts.QUIET_RQS, analysis=toy)
+keep = toy.cuts.random_triggers(data) & toy.cuts.quiet(data)
+print(keep.sum(), "of", toy.cuts.random_triggers(data).sum(), "random triggers are quiet")
+```
+
+`data` is a dictionary of numpy arrays, one value per event. `P*max` stood for `PAmax`, `PBmax` and `PCmax`, because `analysis.toml` names those channels.
+
+Loading the cuts **runs the code of that folder**, so only load a repository you trust.
+
+## 3. Make it yours
+
+Edit `analysis.toml`:
+
+| Key | What to write |
+|---|---|
+| `name` | the name of your analysis |
+| `requires_goldpan` | the oldest goldpan your analysis works with |
+| `files` under `[rq]` | where your RQ files are, with `{series}` where the series name goes; `*` is allowed, and of several matches the last in name order is read |
+| `detector` under `[rq]` | the number `N` of the `zip<N>` tree to read |
+| `phonon_channels` under `[rq]` | what `P*` stands for |
+
+Unknown keys are errors, so a misspelled one is caught. If the data are somewhere else on one computer, set `GOLDPAN_RQ_FILES` there instead of editing the file.
+
+Then replace the example datasets ({doc}`making-a-dataset`) and cuts ({doc}`writing-a-cut`), put your readouts and detectors in `registry/` (see `goldpan.registry`; only raw traces need them), rewrite `README.md`, and delete `make_example_data.py`.
+
+## 4. Put it under version control
+
+```bash
+git init
+```
+
+```bash
+git add .
+```
+
+```bash
+git commit -m "Start the analysis from the goldpan example"
+```
+
+Give it a home on GitHub or GitLab. **Make it private** if the series lists, the channel names or the cut values are not yours to publish. Never commit data files: the `.gitignore` of the example leaves out `.root` and `.npz` files.
+
+## 5. Use it from anywhere
+
+Name the folder in the call, or set it once in the variable `GOLDPAN_ANALYSIS` and call `analysis.load()` with no argument. Work with one analysis at a time: a folder that differs from the variable is refused.
+
+When a result is worth quoting, tag the repository (`git tag v0.1.0`) and write down the tag and the dataset name with the result.

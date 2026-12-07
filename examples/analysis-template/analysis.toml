@@ -1,0 +1,12 @@
+# What this analysis is, for goldpan.analysis. Everything here is invented: replace it with your own.
+format_version = 1
+name = "toy"
+requires_goldpan = ">=0.4"
+
+[rq]                                       # where the processed quantities (RQs) are, and how to read them
+files = "~/toy-rq/{series}.root"           # {series} is replaced by each series name
+detector = 1                               # the N of the zip<N> tree
+phonon_channels = ["PA", "PB", "PC"]       # what P* stands for
+
+[cuts]
+module = "cuts"                            # the folder with the cut functions
