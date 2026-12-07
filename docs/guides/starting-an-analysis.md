@@ -49,6 +49,8 @@ keep = toy.cuts.random_triggers(data) & toy.cuts.quiet(data)
 print(keep.sum(), "of", toy.cuts.random_triggers(data).sum(), "random triggers are quiet")
 ```
 
+`"first_day"` is a **dataset name**, and an arbitrary one: someone chose it for this example, and `goldpan` reads nothing into it. `datasets.json` says that it stands for the series listed in `series_first_day.csv` (here two, dated 2000-01-01). Your datasets can be called anything, such as `calibration` or `quiet_week` ({doc}`making-a-dataset`).
+
 `data` is a dictionary of numpy arrays, one value per event. `P*max` stood for `PAmax`, `PBmax` and `PCmax`, because `analysis.toml` names those channels.
 
 Loading the cuts **runs the code of that folder**, so only load a repository you trust.

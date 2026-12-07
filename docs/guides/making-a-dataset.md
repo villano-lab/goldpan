@@ -1,6 +1,6 @@
 # Make a dataset
 
-A **dataset** is a named list of series. It lets a notebook say `"first_day"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
+A **dataset** is a named list of series. The name is yours to choose and means nothing to `goldpan`: `first_day` in the example is simply what its two series of 2000-01-01 were called, and `second_day` below is just as arbitrary. A name lets a notebook say `"first_day"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
 
 ## 1. Write the list
 
