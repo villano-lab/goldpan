@@ -69,6 +69,18 @@ Edit `analysis.toml`:
 | `files` under `[rq]` | where your RQ files are, with `{series}` where the series name goes; `*` is allowed, and of several matches the last in name order is read |
 | `detector` under `[rq]` | the number `N` of the `zip<N>` tree to read |
 | `phonon_channels` under `[rq]` | what `P*` stands for |
+| `all_files` under `[rq]` | `true` if a series is split into several files (see below) |
+
+### One file per series, or several
+
+A **series** is a named set of events recorded together. It may be stored in one file or in several, its **dumps**. When several files match the `files` pattern for one series, `goldpan` has to know what they are:
+
+| The matching files are | Example | Set | What is read |
+|---|---|---|---|
+| copies of the same events, processed again | `..._v1.root`, `..._v2.root` | nothing | the last in name order only |
+| dumps, each with its own events | `..._F0001.root`, `..._F0002.root` | `all_files = true` | every file |
+
+Get this right: with dumps and no `all_files`, only the last dump is read and **nothing warns you**. `data.files` shows which files a load used.
 
 Unknown keys are errors, so a misspelled one is caught. If the data are somewhere else on one computer, set `GOLDPAN_RQ_FILES` there instead of editing the file.
 

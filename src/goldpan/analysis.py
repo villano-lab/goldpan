@@ -28,6 +28,7 @@ number, live in the analysis repository, which is versioned by itself and may be
     files = "/data/*_{series}.root"             # see goldpan.rqdata.find_file
     detector = 1                                # the N of the zip<N> tree
     phonon_channels = ["PA", "PB"]              # what P* stands for
+    all_files = false                           # true if a series is several files (dumps): read every match
 
     [cuts]
     module = "cuts"                             # the folder or .py file of the cut functions; "cuts" if there is one
@@ -75,6 +76,7 @@ class RQSettings:
     files: Optional[str] = None
     detector: Optional[int] = None
     phonon_channels: Optional[tuple] = None
+    all_files: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,7 @@ def _check_requires(where: str, requires) -> None:
 
 
 def _rq_settings(where: str, table) -> RQSettings:
-    _unknown(f"{where} [rq]", table, {"files", "detector", "phonon_channels"})
+    _unknown(f"{where} [rq]", table, {"files", "detector", "phonon_channels", "all_files"})
     files, detector, channels = table.get("files"), table.get("detector"), table.get("phonon_channels")
     if files is not None and not (isinstance(files, str) and "{series}" in files):
         raise ValueError(f"{where} [rq]: files must be a pattern with {{series}} in it, not {files!r}")
@@ -123,7 +125,10 @@ def _rq_settings(where: str, table) -> RQSettings:
         raise ValueError(f"{where} [rq]: detector must be the whole number N of the zip<N> tree, not {detector!r}")
     if channels is not None and not (isinstance(channels, list) and channels and all(isinstance(c, str) for c in channels)):
         raise ValueError(f"{where} [rq]: phonon_channels must be a list of channel names")
-    return RQSettings(files, detector, None if channels is None else tuple(channels))
+    all_files = table.get("all_files")
+    if all_files is not None and not isinstance(all_files, bool):
+        raise ValueError(f"{where} [rq]: all_files must be true or false, not {all_files!r}")
+    return RQSettings(files, detector, None if channels is None else tuple(channels), all_files)
 
 
 class Analysis:

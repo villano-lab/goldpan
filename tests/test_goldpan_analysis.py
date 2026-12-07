@@ -64,6 +64,7 @@ def test_load_by_environment_and_its_errors(tmp_path, monkeypatch):
     ('colour = "red"\n', "unknown key"),
     ('[rq]\nfiles = "/data/x.root"\n', "series"),
     ('[rq]\ndetector = "seven"\n', "whole number"),
+    ('[rq]\nall_files = "yes"\n', "true or false"),
     ('[cuts]\nmodule = "../elsewhere"\n', "module"),
     ('requires_goldpan = "0.4"\n', "requires_goldpan"),
     ('series_pattern = "("\n', "regular expression"),
@@ -122,6 +123,23 @@ def test_a_declared_series_pattern_is_enforced(tmp_path):
     assert free.make_dataset("odd", "odd.csv").name == "odd"
     with pytest.raises(ValueError, match="no dataset 'botth'.*no file for a series 'botth'"):
         rqdata.load("botth", ["x"], analysis=free, files="/nowhere/{series}.root", detector=1)
+
+
+@pytest.mark.parametrize("setting, call, events", [(None, None, 3), (True, None, 6), (True, False, 3), (None, True, 6)])
+def test_all_files_of_the_analysis_reads_every_dump_and_the_call_wins(tmp_path, monkeypatch, setting, call, events):
+    uproot = pytest.importorskip("uproot")
+    from goldpan import rqdata
+    monkeypatch.setenv(rqdata.ENV_CACHE, str(tmp_path / "cache"))
+    pattern = (tmp_path / "rq").as_posix() + "/{series}_F*.root"
+    line = "" if setting is None else f"all_files = {str(setting).lower()}\n"
+    folder = make_repo(tmp_path / "a", f'[rq]\nfiles = "{pattern}"\ndetector = 1\n{line}')
+    (tmp_path / "rq").mkdir()
+    for dump in (1, 2):
+        with uproot.recreate(tmp_path / "rq" / f"{SERIES[0]}_F000{dump}.root") as f:
+            f["rqDir/eventTree"] = {"DumpNumber": np.full(3, dump, dtype=np.int32), "EventNumber": np.arange(3, dtype=np.int32)}
+            f["rqDir/zip1"] = {"PAmax": np.zeros(3)}
+    data = rqdata.load(SERIES[0], ["PAmax"], analysis=analysis.load(folder), all_files=call, verbose=False)
+    assert len(data["event"]) == events
 
 
 def test_the_registry_of_an_analysis(tmp_path, monkeypatch):
