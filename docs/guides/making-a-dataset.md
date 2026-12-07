@@ -12,7 +12,7 @@ series,note
 99261202_010000,
 ```
 
-A series name is eight digits, an underscore and four to six digits. This one is invented, like those of the example.
+A series name is made of letters, digits, `_`, `-`, `+` and `.`, whatever your experiment uses; an analysis may demand a form with `series_pattern` ({doc}`starting-an-analysis`). This one is invented, like those of the example.
 
 ## 2. Give it a name
 
@@ -40,7 +40,7 @@ data = rqdata.load("another_list", ["EventType"], analysis=toy)
 print(len(data["EventType"]), "events; series without a file:", data.skipped)
 ```
 
-Read the second line of output: a series with no file is **skipped, not an error**, and is listed in `data.skipped`. `data.files` says which file each series came from.
+Read the second line of output: a series of a dataset with no file is **skipped, not an error**, and is listed in `data.skipped`. (A single name given to `load`, with no dataset and no file of that name, is an error.) `data.files` says which file each series came from.
 
 `rqdata.load` keeps what it read in `~/.cache/goldpan`, so the second load is fast. A file that was rewritten is read again.
 

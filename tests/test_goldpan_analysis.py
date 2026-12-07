@@ -66,6 +66,7 @@ def test_load_by_environment_and_its_errors(tmp_path, monkeypatch):
     ('[rq]\ndetector = "seven"\n', "whole number"),
     ('[cuts]\nmodule = "../elsewhere"\n', "module"),
     ('requires_goldpan = "0.4"\n', "requires_goldpan"),
+    ('series_pattern = "("\n', "regular expression"),
 ])
 def test_a_manifest_that_is_not_valid_is_refused(tmp_path, manifest, message):
     with pytest.raises(ValueError, match=message):
@@ -95,7 +96,7 @@ def test_make_and_remove_a_dataset(tmp_path):
     assert json.loads((folder / "datasets.json").read_text(encoding="utf-8"))["one"]["csv"] == "one.csv"
     with pytest.raises(ValueError, match="already exists"):
         a.make_dataset("one", "one.csv")
-    with pytest.raises(ValueError, match="series name"):
+    with pytest.raises(ValueError, match="is a series name"):
         a.make_dataset(SERIES[0], "one.csv")
     outside = tmp_path / "outside.csv"
     outside.write_text(f"series\n{SERIES[0]}\n", encoding="utf-8")
@@ -103,6 +104,24 @@ def test_make_and_remove_a_dataset(tmp_path):
         a.make_dataset("far", outside)
     a.remove_dataset("one")
     assert list(a.datasets()) == ["both"] and (folder / "one.csv").is_file()
+
+
+def test_a_declared_series_pattern_is_enforced(tmp_path):
+    from goldpan import rqdata
+    folder = make_repo(tmp_path / "a", "series_pattern = '\\d{8}_\\d{4,6}'\n")
+    a = analysis.load(folder)
+    (folder / "odd.csv").write_text("series\nrun-7\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="series_pattern"):
+        a.make_dataset("odd", "odd.csv")
+    with pytest.raises(ValueError, match="dataset names|looks like|series name"):
+        a.make_dataset("24260101_000000", "list.csv")
+    with pytest.raises(ValueError, match="neither a series name"):
+        rqdata.load("botth", ["x"], analysis=a, files="/nowhere/{series}.root", detector=1)
+    free = analysis.load(make_repo(tmp_path / "b"))                       # no pattern: any simple name is a series
+    (free.folder / "odd.csv").write_text("series\nrun-7\n", encoding="utf-8")
+    assert free.make_dataset("odd", "odd.csv").name == "odd"
+    with pytest.raises(ValueError, match="no dataset 'botth'.*no file for a series 'botth'"):
+        rqdata.load("botth", ["x"], analysis=free, files="/nowhere/{series}.root", detector=1)
 
 
 def test_the_registry_of_an_analysis(tmp_path, monkeypatch):

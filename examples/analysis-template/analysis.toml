@@ -2,6 +2,7 @@
 format_version = 1
 name = "toy"
 requires_goldpan = ">=0.4"
+# series_pattern = '\d{8}_\d{4,6}'         # optional: the form of your series names; without it any simple name will do
 
 [rq]                                       # where the processed quantities (RQs) are, and how to read them
 files = "~/toy-rq/{series}.root"           # {series} is replaced by each series name

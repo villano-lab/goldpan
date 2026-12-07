@@ -22,6 +22,13 @@ first, then in `zip<N>`; a branch a file does not have is filled with NaN for th
   with one file per dump, like Run 76, is `files="/data/{series}_F*.root"` with `all_files=True`: every match is read, in name order);
 * `GOLDPAN_RQ_DETECTOR` (or `detector=`): the number `N` of the `zip<N>` tree.
 
+**Series names.** A series is any simple name: letters, digits, `_`, `-`, `+` and `.`, starting with a letter or a digit, and not
+ending in `.csv`. How an experiment writes its names is not in this library: an analysis repository may declare a
+`series_pattern` (see `goldpan.analysis`), and then a name that does not fit is an error. A **single** name for which there is no
+file is an error too, because it is more likely a typing mistake than a missing series; in a list or a CSV a series with no file is
+skipped and listed in `data.skipped`. (The readers of single files, `goldpan.adapters.rq_root` and `midas`, can take the series
+from a file name written like `24260424_145101`; give them `series=` for any other naming.)
+
 **The cache.** `load` saves what it read in `$GOLDPAN_CACHE/rqdata` (default `~/.cache/goldpan/rqdata`, a folder of your own, never
 inside a repository). A later `load` of the same files reuses any cached read that contains all the branches asked for, so asking
 for fewer RQs than before costs nothing; `refresh=True` reads again and `cache=False` neither reads nor writes the cache. Unlike a
@@ -48,7 +55,8 @@ ENV_CACHE = "GOLDPAN_CACHE"
 ENV_FILES = "GOLDPAN_RQ_FILES"
 ENV_DETECTOR = "GOLDPAN_RQ_DETECTOR"
 
-SERIES_NAME = re.compile(r"^\d{8}_\d{4,6}$")
+SERIES_NAME = re.compile(r"^(?!.*\.[cC][sS][vV]$)[A-Za-z0-9][A-Za-z0-9_.+-]*$")
+"""What any series name looks like: no path separators, spaces or wildcards. An analysis can narrow it (`series_pattern`)."""
 PHONON_CHANNELS = ["PAS1", "PAS2", "PBS1", "PBS2", "PCS1", "PCS2", "PDS1", "PDS2", "PES1", "PES2", "PFS1", "PFS2"]
 """The twelve phonon channels of Z7, in RQ naming: what `P*` stands for unless `phonon_channels=` is given."""
 META_COLUMNS = ("series", "dump", "event")
@@ -81,25 +89,37 @@ def _read_csv(path) -> list:
         return list(csv.DictReader(line for line in f if not line.startswith("#")))
 
 
+def _is_series(name: str, pattern: Optional[str] = None) -> bool:
+    """Whether `name` can be a series name, and fits the whole of `pattern` if one is declared."""
+    return bool(SERIES_NAME.match(name)) and (pattern is None or re.fullmatch(pattern, name) is not None)
+
+
+def _check_series(names, pattern: Optional[str]) -> list:
+    bad = [s for s in names if not _is_series(s, pattern)]
+    if bad:
+        wanted = f" (the series_pattern is {pattern!r})" if pattern else ""
+        raise ValueError(f"not series names{wanted}: {bad[:5]}")
+    return names
+
+
 @status(DONE)
-def series_list(dataset) -> list:
-    """The series names of `dataset`: a series name (`"24260424_145101"`), a list of them, or the path of a CSV with a `series`
-    column (lines starting with `#` are skipped)."""
-    if isinstance(dataset, str) and SERIES_NAME.match(dataset):
-        return [dataset]
+def series_list(dataset, pattern: Optional[str] = None) -> list:
+    """The series names of `dataset`: the path of a CSV with a `series` column (lines starting with `#` are skipped), a series
+    name, or a list of them. A string that is a file is read as a CSV. `pattern`: a regular expression that every name must fit
+    as a whole, as an analysis declares it (`series_pattern`); without it any simple name will do (`SERIES_NAME`)."""
     if isinstance(dataset, (str, Path)):
         path = Path(dataset).expanduser()
-        if not path.is_file():
-            raise ValueError(f"{dataset!r} is neither a series name (like 24260424_145101) nor a CSV file with a `series` column")
-        rows = _read_csv(path)
-        if not rows or "series" not in rows[0]:
-            raise ValueError(f"{path} has no `series` column")
-        return [r["series"].strip() for r in rows if r.get("series", "").strip()]
-    series = [str(s) for s in dataset]
-    bad = [s for s in series if not SERIES_NAME.match(s)]
-    if bad:
-        raise ValueError(f"not series names (like 24260424_145101): {bad[:5]}")
-    return series
+        if path.is_file():
+            rows = _read_csv(path)
+            if not rows or "series" not in rows[0]:
+                raise ValueError(f"{path} has no `series` column")
+            names = [r["series"].strip() for r in rows if r.get("series", "").strip()]
+            return names if pattern is None else _check_series(names, pattern)
+        if isinstance(dataset, str) and _is_series(dataset, pattern):
+            return [dataset]
+        wanted = f" that fits the series_pattern {pattern!r}" if pattern else ""
+        raise ValueError(f"{str(dataset)!r} is neither a series name{wanted} nor a CSV file with a `series` column")
+    return _check_series([str(s) for s in dataset], pattern)
 
 
 @status(DONE)
@@ -163,8 +183,10 @@ def _stamp(path: str) -> list:
 
 def _fileset_key(dataset, files: dict, detector: int) -> str:                  # files: series -> the stamp(s) of its file(s)
     h = hashlib.sha1(json.dumps([detector, sorted(files.items()), _goldpan_version()]).encode()).hexdigest()[:10]
-    named = isinstance(dataset, str) and SERIES_NAME.match(dataset)
-    name = dataset if named else (Path(dataset).stem if isinstance(dataset, (str, Path)) else "custom")
+    name = "custom"
+    if isinstance(dataset, (str, Path)):
+        p = Path(dataset)
+        name = p.stem if p.suffix.lower() == ".csv" else p.name
     return f"{re.sub(r'[^A-Za-z0-9_.+-]', '_', name)}_zip{detector}_{h}"
 
 
@@ -212,31 +234,38 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
          all_files: bool = False, analysis=None) -> RQData:
     """All the requested RQs of every series of `dataset`, concatenated (see the module documentation).
 
-    `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. `rqs`: branch names, patterns
+    `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. A single name with no file
+    raises `ValueError` (see *Series names* above). `rqs`: branch names, patterns
     and `P*` names. `detector`: the number `N` of the `zip<N>` tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
     are (default `$GOLDPAN_RQ_FILES`), see `find_file`. `cache=False` bypasses the cache and `refresh=True` reads again and
     replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one;
     `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
 
     `analysis`: an analysis repository (`goldpan.analysis.load`). `dataset` may then also be the name of one of its datasets, and
-    its `analysis.toml` supplies `phonon_channels`, and `files` and `detector` where neither the call nor the environment does."""
+    its `analysis.toml` supplies `series_pattern`, `phonon_channels`, and `files` and `detector` where neither the call nor the environment does."""
     t0 = time.time()
-    listed = dataset
+    listed, series_pattern, named = dataset, None, False
     if analysis is not None:
+        series_pattern = analysis.series_pattern
         if isinstance(dataset, str) and dataset in analysis.datasets():
-            listed = analysis.dataset(dataset)
+            listed, named = analysis.dataset(dataset), True
         phonon_channels = phonon_channels if phonon_channels is not None else analysis.rq.phonon_channels
         files = files if files is not None else (os.environ.get(ENV_FILES) or analysis.rq.files)
         detector = detector if detector is not None else (os.environ.get(ENV_DETECTOR) or analysis.rq.detector)
     requested = expand_branches(rqs, phonon_channels)
     detector = _detector(detector)
     found, skipped = {}, []
-    for series in series_list(listed):
+    single = not named and isinstance(listed, str) and not Path(listed).expanduser().is_file()
+    for series in series_list(listed, series_pattern):
         if all_files:
             path = find_files(series, files) or None
         else:
             path = find_file(series, files)
         (skipped.append(series) if path is None else found.__setitem__(series, path))
+    if single and not found:
+        datasets = f"no dataset {listed!r} in {analysis.name} (datasets: {sorted(analysis.datasets())}), and " if analysis is not None else ""
+        raise ValueError(f"{datasets}no file for a series {listed!r}: check the spelling, the pattern "
+                         f"{files or os.environ.get(ENV_FILES)!r} and that the disk is visible")
     stamps = {s: ([_stamp(f) for f in p] if isinstance(p, list) else _stamp(p)) for s, p in found.items()}
     prefix = _fileset_key(dataset, stamps, detector)
 
