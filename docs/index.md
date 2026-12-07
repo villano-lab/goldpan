@@ -20,7 +20,7 @@ reference/index
 | You want to | Read |
 |---|---|
 | understand how the pieces fit | {doc}`concepts` |
-| write an adapter, define a dataset | {doc}`guides` |
+| set up an analysis, make a dataset, write a cut or an adapter | {doc}`guides` |
 | look up a function, class or module | {doc}`reference/index` |
 
 This documentation is generated from the code and the pages in `docs/` of the repository. The project front page, the student guides and the notes are at <https://villano-lab.github.io/NSDF-Data/>.

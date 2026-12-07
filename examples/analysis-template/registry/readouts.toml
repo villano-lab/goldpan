@@ -1,0 +1,10 @@
+# The readouts of this analysis (needed for raw traces, not for RQs). Invented: replace it.
+format_version = 1
+
+[readouts.TOY]
+pretrigger_samples = 500
+glitch_samples = 5
+sample_period_s = 1e-6
+status = "inferred"
+description = "An invented readout."
+evidence = "Made up for the example. For a real readout, say which file or document gives each number."
