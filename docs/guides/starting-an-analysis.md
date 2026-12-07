@@ -44,12 +44,14 @@ Then, in Python, started in the same folder:
 from goldpan import analysis, rqdata
 
 toy = analysis.load(".")
-data = rqdata.load("first_day", toy.cuts.QUIET_RQS, analysis=toy)
+data = rqdata.load("example_list", toy.cuts.QUIET_RQS, analysis=toy)
 keep = toy.cuts.random_triggers(data) & toy.cuts.quiet(data)
 print(keep.sum(), "of", toy.cuts.random_triggers(data).sum(), "random triggers are quiet")
 ```
 
-`"first_day"` is a **dataset name**, and an arbitrary one: someone chose it for this example, and `goldpan` reads nothing into it. `datasets.json` says that it stands for the series listed in `series_first_day.csv` (here two, dated 2000-01-01). Your datasets can be called anything, such as `calibration` or `quiet_week` ({doc}`making-a-dataset`).
+`"example_list"` is a **dataset name**, and an arbitrary one: `goldpan` reads nothing into it. `datasets.json` says that it stands for the two series listed in `series_example_list.csv`. Your datasets can be called anything, such as `calibration` or `quiet_week` ({doc}`making-a-dataset`).
+
+The **series names are invented** too. They are written like real ones, two digits for the facility, then the date `YYMMDD`, `_` and the time `HHMMSS`, so `99261201_010000` reads as 1 December 2026 at 01:00:00. No data were taken then, and `99` marks them as made up. `goldpan` reads no date from a series name; it only checks the shape.
 
 `data` is a dictionary of numpy arrays, one value per event. `P*max` stood for `PAmax`, `PBmax` and `PCmax`, because `analysis.toml` names those channels.
 

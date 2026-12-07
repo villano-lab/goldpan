@@ -28,7 +28,7 @@ def toy(tmp_path, monkeypatch):
 
 
 def test_load_a_dataset_and_cut_it(toy):
-    data = rqdata.load("first_day", toy.cuts.QUIET_RQS, analysis=toy, verbose=False)
+    data = rqdata.load("example_list", toy.cuts.QUIET_RQS, analysis=toy, verbose=False)
     assert len(data["EventType"]) == 2000 and data.skipped == () and "PCstd" in data
     randoms = toy.cuts.random_triggers(data)
     keep = randoms & toy.cuts.quiet(data)
@@ -36,12 +36,12 @@ def test_load_a_dataset_and_cut_it(toy):
     assert not toy.cuts.quiet(data)[~randoms].any()              # physics triggers all have a pulse
 
 
-def test_register_a_second_dataset(toy):
-    (toy.folder / "series_second_day.csv").write_text("series\n20000102_0100\n", encoding="utf-8")
-    toy.make_dataset("second_day", "series_second_day.csv", description="the series of 2000-01-02")
-    assert list(toy.datasets()) == ["first_day", "second_day"]
-    data = rqdata.load("second_day", ["EventType"], analysis=toy, verbose=False)
-    assert len(data["EventType"]) == 1000 and set(np.unique(data["series"])) == {"20000102_0100"}
+def test_register_another_dataset(toy):
+    (toy.folder / "series_another_list.csv").write_text("series\n99261202_010000\n", encoding="utf-8")
+    toy.make_dataset("another_list", "series_another_list.csv", description="one more invented series")
+    assert list(toy.datasets()) == ["another_list", "example_list"]
+    data = rqdata.load("another_list", ["EventType"], analysis=toy, verbose=False)
+    assert len(data["EventType"]) == 1000 and set(np.unique(data["series"])) == {"99261202_010000"}
 
 
 def test_the_registry_of_the_template_loads(toy):

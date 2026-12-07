@@ -1,18 +1,18 @@
 # Make a dataset
 
-A **dataset** is a named list of series. The name is yours to choose and means nothing to `goldpan`: `first_day` in the example is simply what its two series of 2000-01-01 were called, and `second_day` below is just as arbitrary. A name lets a notebook say `"first_day"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
+A **dataset** is a named list of series. The name is yours to choose and means nothing to `goldpan`: `example_list` in the example and `another_list` below are arbitrary. A name lets a notebook say `"example_list"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
 
 ## 1. Write the list
 
-A CSV file with a column `series`, inside the analysis folder. Other columns are yours (the reason, the run, the temperature), and lines that start with `#` are comments. Save this as `series_second_day.csv`:
+A CSV file with a column `series`, inside the analysis folder. Other columns are yours (the reason, the run, the temperature), and lines that start with `#` are comments. Save this as `series_another_list.csv`:
 
 ```text
-# The series of 2000-01-02.
+# One more invented series.
 series,note
-20000102_0100,
+99261202_010000,
 ```
 
-A series name is eight digits, an underscore and four to six digits.
+A series name is eight digits, an underscore and four to six digits. This one is invented, like those of the example.
 
 ## 2. Give it a name
 
@@ -22,7 +22,7 @@ In Python, started in the analysis folder:
 from goldpan import analysis
 
 toy = analysis.load(".")
-toy.make_dataset("second_day", "series_second_day.csv", description="The series of 2000-01-02")
+toy.make_dataset("another_list", "series_another_list.csv", description="One more invented series")
 ```
 
 This adds an entry to `datasets.json` with the file, the description and today's date. Names use letters, digits, `_`, `+` and `-`. A name that exists is refused.
@@ -36,7 +36,7 @@ print(list(toy.datasets()))
 ```python
 from goldpan import rqdata
 
-data = rqdata.load("second_day", ["EventType"], analysis=toy)
+data = rqdata.load("another_list", ["EventType"], analysis=toy)
 print(len(data["EventType"]), "events; series without a file:", data.skipped)
 ```
 
@@ -47,13 +47,13 @@ Read the second line of output: a series with no file is **skipped, not an error
 ## 4. Commit it
 
 ```bash
-git add datasets.json series_second_day.csv
+git add datasets.json series_another_list.csv
 ```
 
 ```bash
-git commit -m "Add the dataset second_day"
+git commit -m "Add the dataset another_list"
 ```
 
 ## Do not change a dataset that was used
 
-Once a result rests on a dataset, leave it as it is. If a series turns out to be bad, make a new name (`second_day_v2`), or release a new version of the repository and say in `CHANGELOG.md` which series left and why. `remove_dataset` takes a name out of `datasets.json` and leaves the CSV.
+Once a result rests on a dataset, leave it as it is. If a series turns out to be bad, make a new name (`another_list_v2`), or release a new version of the repository and say in `CHANGELOG.md` which series left and why. `remove_dataset` takes a name out of `datasets.json` and leaves the CSV.

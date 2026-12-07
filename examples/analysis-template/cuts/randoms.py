@@ -8,7 +8,7 @@ QUIET_RQS = ["EventType", "P*max", "P*std"]          # what these cuts need from
 
 # Where the numbers come from (write this for every number):
 #   INVENTED for the example data. In a real analysis, name the notebook, the dataset and the date, for instance
-#   "log10(max/std) histogram of random triggers in dataset first_day, notebook 02, 2000-01-03".
+#   "log10(max/std) histogram of random triggers in dataset example_list, notebook 02, 2026-12-03".
 LOW = 0.35                                           # below this a channel is not behaving
 PILEUP = {"PA": 0.75, "PB": 0.75, "PC": 0.75}        # above this a channel has a pulse in it
 

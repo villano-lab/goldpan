@@ -11,7 +11,7 @@ import numpy as np
 from goldpan import analysis, rq_cuts, rqdata
 
 toy = analysis.load(".")
-data = rqdata.load("first_day", toy.cuts.QUIET_RQS, analysis=toy)
+data = rqdata.load("example_list", toy.cuts.QUIET_RQS, analysis=toy)
 ratios = rq_cuts.phonon_log_ratios(data, toy.rq.phonon_channels)
 randoms = data["EventType"] == 2
 counts, edges = np.histogram(ratios["PA"][randoms], bins=40, range=(0, 2))
@@ -26,7 +26,7 @@ counts, edges = np.histogram(ratios["PA"][randoms], bins=40, range=(0, 2))
 In `cuts/randoms.py`, next to the others:
 
 ```python
-# Where the number comes from: PA histogram of random triggers, dataset first_day, 2000-01-03.
+# Where the number comes from: PA histogram of random triggers, dataset example_list, 2026-12-03.
 PA_LIMIT = 0.75
 
 
@@ -68,7 +68,7 @@ python -m pytest tests -q
 from goldpan import analysis, rqdata          # in a new Python session, to read the changed file
 
 toy = analysis.load(".")
-data = rqdata.load("first_day", toy.cuts.QUIET_RQS, analysis=toy)
+data = rqdata.load("example_list", toy.cuts.QUIET_RQS, analysis=toy)
 randoms = data["EventType"] == 2
 keep = toy.cuts.quiet_pa(data)
 print(f"{(keep & randoms).sum()} of {randoms.sum()} random triggers kept")

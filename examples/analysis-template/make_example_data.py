@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import uproot
 
-SERIES = ("20000101_0100", "20000101_0200", "20000102_0100")
+SERIES = ("99261201_010000", "99261201_020000", "99261202_010000")      # invented
 CHANNELS = ("PA", "PB", "PC")
 N_EVENTS = 1000
 

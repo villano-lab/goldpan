@@ -1,7 +1,7 @@
 {
- "first_day": {
-  "csv": "series_first_day.csv",
-  "description": "The two invented series of 2000-01-01",
-  "created": "2000-01-03"
+ "example_list": {
+  "csv": "series_example_list.csv",
+  "description": "Two invented series",
+  "created": "2026-12-07"
  }
 }
