@@ -4,23 +4,27 @@ The call is that of the collaboration's `rqdata`, so that an analysis can move o
 
     from goldpan.rqdata import load
 
-    RQS = ["EventType", "PTOFamps", "P*max", "P*std"]            # P* = all 12 phonon channels
-    data = load("24260424_145101", RQS)                         # a series name, a list of them, or a CSV with a `series` column
-    data["PTOFamps"]                                            # one numpy array over every event of every series
+    RQS = ["trigger_type", "C*max", "C*std"]
+    data = load("24260424_145101", RQS, groups={"C*": ["CA", "CB"]})   # a series name, a list of them, or a CSV with a `series` column
+    data["CAmax"]                                              # one numpy array over every event of every series
     data["series"]                                              # which series each row came from (also "dump" and "event")
     data.files                                                  # series -> the file that was read
 
-Each branch comes back as one array with the rows of the files one after the other. A branch name is looked up in `eventTree`
-first, then in `zip<N>`; a branch a file does not have is filled with NaN for that file; a name with `*`, `?` or `[` is a pattern
-(see `goldpan.adapters.rq_root.read`, which does the reading), except `P*`, which is expanded first into the phonon channels
-(`P*max` is `PAS1max`, `PAS2max`, ...). The channels are those of the Z7 detector unless you pass `phonon_channels=`.
+Each branch comes back as one array with the rows of the files one after the other. A branch name is looked up in the event tree
+first, then in the tree of the detector; a branch a file does not have is filled with NaN for that file; a name with `*`, `?` or
+`[` is a pattern (see `goldpan.adapters.rq_root.read`, which does the reading). The names of the trees and key branches are a
+`goldpan.adapters.rq_root.Layout` (`layout=`, or `[rq.layout]` of an analysis).
+
+**Channel groups.** A group is a shorthand ending in `*` for a list of channels, as many as you like: with
+`groups={"C*": ["CA", "CB"]}`, `C*max` means `CAmax` and `CBmax`. A group is expanded where a name **starts** with it, before the
+pattern rule above; none is built in. Analyses declare them in `[groups]` of `analysis.toml`.
 
 **Where the files are is not in this library.** Say it once, in the environment, and the call above needs nothing more:
 
 * `GOLDPAN_RQ_FILES` (or `files=` in the call): a pattern with `{series}` in it, for example
   `"/data/R*/Processed/Prompt/*/Submerged/*_{series}.root"`; of the files that match, the last in name order is read (a series
   with one file per dump, like Run 76, is `files="/data/{series}_F*.root"` with `all_files=True`: every match is read, in name order);
-* `GOLDPAN_RQ_DETECTOR` (or `detector=`): the number `N` of the `zip<N>` tree.
+* `GOLDPAN_RQ_DETECTOR` (or `detector=`): the number `N` of the detector tree.
 
 **A series** is a named set of events recorded together. It may be stored in one file or in several (its dumps). When several
 files match a series, `load` reads only the last in name order, which is right for copies of the same events (processed again) and
@@ -47,9 +51,10 @@ import json
 import os
 import re
 import time
+from dataclasses import asdict
 from glob import glob
 from pathlib import Path
-from typing import Callable, Optional, Sequence, Union
+from typing import Callable, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
@@ -62,7 +67,7 @@ ENV_DETECTOR = "GOLDPAN_RQ_DETECTOR"
 SERIES_NAME = re.compile(r"^(?!.*\.[cC][sS][vV]$)[A-Za-z0-9][A-Za-z0-9_.+-]*$")
 """What any series name looks like: no path separators, spaces or wildcards. An analysis can narrow it (`series_pattern`)."""
 PHONON_CHANNELS = ["PAS1", "PAS2", "PBS1", "PBS2", "PCS1", "PCS2", "PDS1", "PDS2", "PES1", "PES2", "PFS1", "PFS2"]
-"""The twelve phonon channels of Z7, in RQ naming: what `P*` stands for unless `phonon_channels=` is given."""
+"""The twelve phonon channels of Z7, in RQ naming, kept for existing code: nothing uses it unless you pass it as a group."""
 META_COLUMNS = ("series", "dump", "event")
 
 
@@ -159,12 +164,20 @@ def find_files(series: str, files: Union[str, Callable, None] = None) -> list:
 
 
 @status(DONE)
-def expand_branches(rqs: Sequence[str], phonon_channels: Optional[Sequence[str]] = None) -> list:
-    """`rqs` with every `P*` replaced by the phonon channels (`P*max` -> `PAS1max`, ...), each name once, in order."""
-    channels = list(phonon_channels) if phonon_channels is not None else PHONON_CHANNELS
+def expand_branches(rqs: Sequence[str], phonon_channels: Optional[Sequence[str]] = None, groups: Optional[Mapping] = None) -> list:
+    """`rqs` with every name that starts with a group replaced by one name per channel of the group (`C*max` -> `CAmax`, ...),
+    each name once, in order. `groups`: shorthand ending in `*` -> channels. `phonon_channels` is the older way to say
+    `groups={"P*": [...]}`."""
+    table = dict(groups or {})
+    if phonon_channels is not None:
+        table["P*"] = phonon_channels
+    for group in table:
+        if not (group.endswith("*") and len(group) > 1):
+            raise ValueError(f"a group is a name ending in *, like \"C*\", not {group!r}")
     out = []
     for name in rqs:
-        names = [name.replace("P*", ch, 1) for ch in channels] if "P*" in name else [name]
+        hit = max((g for g in table if name.startswith(g)), key=len, default=None)
+        names = [name] if hit is None else [ch + name[len(hit):] for ch in table[hit]]
         out += [n for n in names if n not in out]
     return out
 
@@ -173,11 +186,11 @@ def _detector(detector) -> int:
     if detector is None:
         detector = os.environ.get(ENV_DETECTOR)
     if detector is None or str(detector).strip() == "":
-        raise ValueError(f"say which zip<N> tree to read: detector=N or the environment variable {ENV_DETECTOR}")
+        raise ValueError(f"say which detector tree to read: detector=N or the environment variable {ENV_DETECTOR}")
     try:
         return int(detector)
     except ValueError:
-        raise ValueError(f"the detector must be the whole number N of the zip<N> tree, got {detector!r}") from None
+        raise ValueError(f"the detector must be a whole number, got {detector!r}") from None
 
 
 def _stamp(path: str) -> list:
@@ -185,13 +198,13 @@ def _stamp(path: str) -> list:
     return [os.path.abspath(path), st.st_size, st.st_mtime_ns]
 
 
-def _fileset_key(dataset, files: dict, detector: int) -> str:                  # files: series -> the stamp(s) of its file(s)
-    h = hashlib.sha1(json.dumps([detector, sorted(files.items()), _goldpan_version()]).encode()).hexdigest()[:10]
+def _fileset_key(dataset, files: dict, detector: int, layout) -> str:          # files: series -> the stamp(s) of its file(s)
+    h = hashlib.sha1(json.dumps([detector, asdict(layout), sorted(files.items()), _goldpan_version()]).encode()).hexdigest()[:10]
     name = "custom"
     if isinstance(dataset, (str, Path)):
         p = Path(dataset)
         name = p.stem if p.suffix.lower() == ".csv" else p.name
-    return f"{re.sub(r'[^A-Za-z0-9_.+-]', '_', name)}_zip{detector}_{h}"
+    return f"{re.sub(r'[^A-Za-z0-9_.+-]', '_', name)}_det{detector}_{h}"
 
 
 def _cache_lookup(prefix: str, requested: list) -> Optional[str]:
@@ -205,13 +218,13 @@ def _cache_lookup(prefix: str, requested: list) -> Optional[str]:
     return None
 
 
-def _read_files(files: dict, requested: list, detector: int) -> dict:
+def _read_files(files: dict, requested: list, detector: int, layout) -> dict:
     from .adapters import rq_root                                      # needs uproot
     import awkward as ak
     parts = {}
     names = None
     for series, path in files.items():
-        table = rq_root.read(path, detector=detector, branches=requested, series=series)             # path: a file or a list of files
+        table = rq_root.read(path, detector=detector, branches=requested, series=series, layout=layout)   # path: a file or a list of files
         fields = ak.fields(table)
         names = fields if names is None else names + [f for f in fields if f not in names]
         n = len(table)
@@ -235,18 +248,19 @@ def _read_files(files: dict, requested: list, detector: int) -> dict:
 @status(DONE)
 def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, cache: bool = True, refresh: bool = False,
          verbose: bool = True, files: Union[str, Callable, None] = None, phonon_channels: Optional[Sequence[str]] = None,
-         all_files: Optional[bool] = None, analysis=None) -> RQData:
+         all_files: Optional[bool] = None, analysis=None, groups: Optional[Mapping] = None, layout=None) -> RQData:
     """All the requested RQs of every series of `dataset`, concatenated (see the module documentation).
 
     `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. A single name with no file
     raises `ValueError` (see *Series names* above). `rqs`: branch names, patterns
-    and `P*` names. `detector`: the number `N` of the `zip<N>` tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
+    and group names. `groups`, `layout`: see the module documentation (`phonon_channels` is the older spelling of the group `P*`).
+    `detector`: the number `N` of the detector tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
     are (default `$GOLDPAN_RQ_FILES`), see `find_file`. `cache=False` bypasses the cache and `refresh=True` reads again and
     replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one
     (default: what the analysis says, else the last one); `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
 
     `analysis`: an analysis repository (`goldpan.analysis.load`). `dataset` may then also be the name of one of its datasets, and
-    its `analysis.toml` supplies `series_pattern`, `phonon_channels`, `all_files`, and `files` and `detector` where neither the call nor the environment does."""
+    its `analysis.toml` supplies `series_pattern`, the groups, the layout, `all_files`, and `files` and `detector` where neither the call nor the environment does."""
     t0 = time.time()
     listed, series_pattern, named = dataset, None, False
     if analysis is not None:
@@ -254,10 +268,13 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
         all_files = all_files if all_files is not None else analysis.rq.all_files
         if isinstance(dataset, str) and dataset in analysis.datasets():
             listed, named = analysis.dataset(dataset), True
-        phonon_channels = phonon_channels if phonon_channels is not None else analysis.rq.phonon_channels
+        groups = {**analysis.groups, **(groups or {})}
+        layout = layout if layout is not None else analysis.rq.layout
         files = files if files is not None else (os.environ.get(ENV_FILES) or analysis.rq.files)
         detector = detector if detector is not None else (os.environ.get(ENV_DETECTOR) or analysis.rq.detector)
-    requested = expand_branches(rqs, phonon_channels)
+    from .adapters.rq_root import as_layout
+    layout = as_layout(layout)
+    requested = expand_branches(rqs, phonon_channels, groups)
     detector = _detector(detector)
     found, skipped = {}, []
     single = not named and isinstance(listed, str) and not Path(listed).expanduser().is_file()
@@ -272,7 +289,7 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
         raise ValueError(f"{datasets}no file for a series {listed!r}: check the spelling, the pattern "
                          f"{files or os.environ.get(ENV_FILES)!r} and that the disk is visible")
     stamps = {s: ([_stamp(f) for f in p] if isinstance(p, list) else _stamp(p)) for s, p in found.items()}
-    prefix = _fileset_key(dataset, stamps, detector)
+    prefix = _fileset_key(dataset, stamps, detector, layout)
 
     out = RQData()
     hit = None if (refresh or not cache) else _cache_lookup(prefix, requested)
@@ -281,7 +298,7 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
             for name in z["__fields__"].tolist():
                 out[name] = z[name]
     else:
-        data = _read_files(found, requested, detector) if found else {}
+        data = _read_files(found, requested, detector, layout) if found else {}
         out.update(data)
         for name in META_COLUMNS:
             out.setdefault(name, np.array([], dtype=str if name != "event" else np.int64))

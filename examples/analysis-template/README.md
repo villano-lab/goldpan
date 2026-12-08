@@ -6,7 +6,7 @@ then rewrite this page: what the analysis is, who looks after it, which goldpan 
 
 | File | What it holds |
 |---|---|
-| `analysis.toml` | the name, where the RQ files are, the detector number, the channels |
+| `analysis.toml` | the name, where the RQ files are, the detector number, the channel groups |
 | `datasets.json` and the `.csv` files | named lists of series |
 | `cuts/` | the cut functions, their numbers and where each number came from |
 | `registry/` | readouts and detectors |

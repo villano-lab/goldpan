@@ -38,9 +38,9 @@ def make_repo(folder, manifest="", cuts="LIMIT = 1.0\ndef big(data):\n    return
 
 
 def test_load_reads_the_manifest_the_datasets_and_the_cuts(tmp_path):
-    folder = make_repo(tmp_path / "a", '[rq]\ndetector = 1\nphonon_channels = ["PA", "PB"]\n')
+    folder = make_repo(tmp_path / "a", '[rq]\ndetector = 1\n[groups]\n"P*" = ["PA", "PB"]\n')
     a = analysis.load(folder)
-    assert a.name == "toy" and a.rq.detector == 1 and a.rq.phonon_channels == ("PA", "PB") and a.rq.files is None
+    assert a.name == "toy" and a.rq.detector == 1 and a.groups == {"P*": ("PA", "PB")} and a.rq.files is None
     assert list(a.datasets()) == ["both"] and a.dataset("both") == folder.resolve() / "list.csv"
     assert a.cuts.big({"x": np.array([0.5, 2.0])}).tolist() == [False, True]
     with pytest.raises(KeyError, match="both"):
@@ -136,8 +136,8 @@ def test_all_files_of_the_analysis_reads_every_dump_and_the_call_wins(tmp_path, 
     (tmp_path / "rq").mkdir()
     for dump in (1, 2):
         with uproot.recreate(tmp_path / "rq" / f"{SERIES[0]}_F000{dump}.root") as f:
-            f["rqDir/eventTree"] = {"DumpNumber": np.full(3, dump, dtype=np.int32), "EventNumber": np.arange(3, dtype=np.int32)}
-            f["rqDir/zip1"] = {"PAmax": np.zeros(3)}
+            f["rq/events"] = {"dump": np.full(3, dump, dtype=np.int32), "event": np.arange(3, dtype=np.int32)}
+            f["rq/det1"] = {"PAmax": np.zeros(3)}
     data = rqdata.load(SERIES[0], ["PAmax"], analysis=analysis.load(folder), all_files=call, verbose=False)
     assert len(data["event"]) == events
 
@@ -161,11 +161,38 @@ def test_rqdata_load_takes_a_dataset_name_and_the_settings_of_the_analysis(tmp_p
     from goldpan import rqdata
     monkeypatch.setenv(rqdata.ENV_CACHE, str(tmp_path / "cache"))
     pattern = (tmp_path / "rq").as_posix() + "/{series}.root"
-    folder = make_repo(tmp_path / "a", f'[rq]\nfiles = "{pattern}"\ndetector = 1\nphonon_channels = ["PA"]\n')
+    folder = make_repo(tmp_path / "a", f'[rq]\nfiles = "{pattern}"\ndetector = 1\n[groups]\n"P*" = ["PA"]\n')
     (tmp_path / "rq").mkdir()
     for i, series in enumerate(SERIES):
         with uproot.recreate(tmp_path / "rq" / f"{series}.root") as f:
-            f["rqDir/eventTree"] = {"DumpNumber": np.ones(3, dtype=np.int32), "EventNumber": np.arange(3, dtype=np.int32)}
-            f["rqDir/zip1"] = {"PAmax": np.full(3, float(i))}
+            f["rq/events"] = {"dump": np.ones(3, dtype=np.int32), "event": np.arange(3, dtype=np.int32)}
+            f["rq/det1"] = {"PAmax": np.full(3, float(i))}
     data = rqdata.load("both", ["P*max"], analysis=analysis.load(folder), verbose=False)
     assert data.dataset == "both" and data["PAmax"].tolist() == [0.0] * 3 + [1.0] * 3
+
+
+def test_layout_cuts_and_old_key_of_the_manifest(tmp_path):
+    folder = make_repo(tmp_path / "a", '[rq]\ndetector = 1\n[rq.layout]\ndirectory = "rqDir"\ndetector_tree = "zip{n}"\n')
+    assert analysis.load(folder).rq.layout.tree(7) == "zip7" and analysis.load(folder).rq.layout.event == "event"
+    for i, (extra, words) in enumerate([('[rq.layout]\ntree = "x"\n', "unknown key"), ('[rq.layout]\ndetector_tree = "zip"\n', "needs"),
+                                        ('[rq]\nphonon_channels = ["PA"]\n', "is now a group"), ('[groups]\nP = ["PA"]\n', "ending in"),
+                                        ('[groups]\n"P*" = "PA"\n', "list of channel names")]):
+        with pytest.raises(ValueError, match=words):
+            analysis.load(make_repo(tmp_path / f"bad{i}", extra))
+
+
+def test_marked_cuts_are_listed_with_what_they_need(tmp_path):
+    folder = make_repo(tmp_path / "a", cuts=None)
+    (folder / "cuts.py").write_text(
+        "from goldpan.analysis import cut\n\n"
+        "def helper(data):\n    return data\n\n"
+        "@cut(needs=['b', 'a'])\ndef second(data):\n    \"\"\"Keeps the second.\n\n    More.\"\"\"\n\n"
+        "@cut(needs=['a'])\ndef first(data):\n    pass\n", encoding="utf-8")
+    a = analysis.load(folder)
+    assert [(c.name, c.summary, c.needs) for c in a.list_cuts()] == [("first", "", ("a",)), ("second", "Keeps the second.", ("b", "a"))]
+    assert "Keeps the second.  [needs: b, a]" in repr(a.list_cuts())
+    assert a.needs("second") == ["b", "a"] and a.needs() == ["a", "b"]
+    with pytest.raises(KeyError, match="helper"):
+        a.needs("helper")
+    with pytest.raises(TypeError):
+        analysis.cut(needs="a")

@@ -54,20 +54,20 @@ copied. `meta` has the run number, start and stop time from the ODB and whether 
 skipped and counted; `max_events=` and `iter_chunks` keep a 15 GB file manageable. Checked against a real Z7 file (format version 8). Hybrid sampling is
 not read yet.
 
-**The RQs of the reconstruction.** `goldpan.adapters.rq_root` reads the processed quantities of the collaboration's ROOT files (`rqDir/eventTree` and
-`rqDir/zip<N>`, with uproot) as a table of quantities, one record per event with the key `series`, `dump`, `event` first; `branches=` takes names and wildcards
-(`"P*max"`), a missing branch is NaN, and the detector number is always given. `goldpan.adapters.rq.attach(events, table)` adds such a table to an `Events` of
+**The RQs of the reconstruction.** `goldpan.adapters.rq_root` reads processed quantities from ROOT files (with uproot; the trees `rq/events` and
+`rq/det<N>`, other names with `layout=`) as a table of quantities, one record per event with the key `series`, `dump`, `event` first; `branches=` takes names and wildcards
+(`"C*max"`), a missing branch is NaN, and the detector number is always given. `goldpan.adapters.rq.attach(events, table)` adds such a table to an `Events` of
 the same events, matched on the key (refusing missing events, duplicate rows and name clashes).
 
-**The RQs of a whole list of series, cached.** `goldpan.rqdata.load(dataset, rqs)` has the call of the collaboration's `rqdata`: `data = load("24260424_145101", ["EventType", "PTOFamps", "P*max"])`, then `data["PTOFamps"]` is one numpy array over every event of every series (a series name, a list of them, or a CSV with a `series` column), `data["series"]` says where each row came from and `data.files` which file was read. The second `load` comes from a cache in `~/.cache/goldpan/rqdata` (`$GOLDPAN_CACHE`), keyed on the size and modification time of the files and on the goldpan version, so a rewritten file is read again; asking for fewer RQs than a cached read has is free, `refresh=True` reads again, `cache=False` skips the cache, and `cache_info()` / `cache_clear()` manage it. Where the files are is not in the library: set `GOLDPAN_RQ_FILES` (a pattern with `{series}`) and `GOLDPAN_RQ_DETECTOR` once, or pass `files=` and `detector=`. A series stored as many files (the dumps of Run 76: `07221203_2025_F0001.root`, ...) is `files=".../{series}_F*.root"` with `all_files=True`.
+**The RQs of a whole list of series, cached.** `goldpan.rqdata.load(dataset, rqs)` has the call of the collaboration's `rqdata`: `data = load("24260424_145101", ["trigger_type", "C*max"], groups={"C*": ["CA", "CB"]})`, then `data["CAmax"]` is one numpy array over every event of every series (a series name, a list of them, or a CSV with a `series` column), `data["series"]` says where each row came from and `data.files` which file was read. The second `load` comes from a cache in `~/.cache/goldpan/rqdata` (`$GOLDPAN_CACHE`), keyed on the size and modification time of the files and on the goldpan version, so a rewritten file is read again; asking for fewer RQs than a cached read has is free, `refresh=True` reads again, `cache=False` skips the cache, and `cache_info()` / `cache_clear()` manage it. Where the files are is not in the library: set `GOLDPAN_RQ_FILES` (a pattern with `{series}`) and `GOLDPAN_RQ_DETECTOR` once, or pass `files=` and `detector=`. A series stored as many files (the dumps of Run 76: `07221203_2025_F0001.root`, ...) is `files=".../{series}_F*.root"` with `all_files=True`.
 
 **Synthetic data in every format.** `python tests/synthetic_series.py OUTDIR` writes one small made-up series (two dumps, six Side-2
 sensors plus the other DCRC inputs, 4096 samples at 0.8 us) as an idx dump, as SuperCDMS SNOLAB MIDAS files (`.mid.gz`, CDMS I/O library format version 8),
-as RQs in Parquet and in ROOT (`rqDir/eventTree` and `rqDir/zip1`), and as a native goldpan dataset, all from the same events, so that every adapter and
+as RQs in Parquet and in ROOT (`rqDir/eventTree` and `rqDir/zip1`, not the default names: `synthetic_series.LAYOUT`), and as a native goldpan dataset, all from the same events, so that every adapter and
 every cross-format check has data to read. Nothing in it is detector data. `tests/test_synthetic_series.py` uses it.
 
 **Algorithms from the collaboration library.** `goldpan.rq_cuts` selects clean random triggers and calibration lines from already-processed RQs
-(`phonon_log_ratios`, `pileup_randoms`, `loose_randoms`, `tight_randoms`, `calibration_line`): the thresholds and windows are analysis results and are
+(`log_ratios`, `pileup_randoms`, `loose_randoms`, `tight_randoms`, `calibration_line`): the thresholds and windows are analysis results and are
 always passed in, never defaults. `goldpan.algorithms` has the trace filters (`lowpass`, zero-phase Butterworth, numpy only; `downsample`) and per-trace
 quantities (`pulse_max`, `max_time`, `integral`, `rise_time`), and `compute` adds them to an `Events` as one record per channel. Both are ports of
 `scdms-analysis-tools`, with the readout taken from a `config` instead of being fixed to Z7.

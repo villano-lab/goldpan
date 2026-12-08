@@ -19,12 +19,12 @@ def toy():
 
 
 def events(log_ratios, channels):
-    """Events whose log10(max/std) is `log_ratios` in every channel. `<channel>max` is in microamps, `<channel>std` in amps."""
+    """Events whose log10(max/std) is `log_ratios` in every channel."""
     ratio = 10 ** np.asarray(log_ratios, dtype=float)
-    std = np.full(len(ratio), 2e-8)
+    std = np.full(len(ratio), 2.0)
     data = {}
     for ch in channels:
-        data[f"{ch}max"], data[f"{ch}std"] = ratio * std / 1e-6, std.copy()
+        data[f"{ch}max"], data[f"{ch}std"] = ratio * std, std.copy()
     return data
 
 
@@ -36,15 +36,20 @@ def test_every_dataset_lists_series_once(toy):
 
 
 def test_quiet_keeps_noise_and_removes_dead_channels_and_pulses(toy):
-    data = events([0.55, 0.10, 1.50], toy.rq.phonon_channels)      # noise, too small, a pulse
+    data = events([0.55, 0.10, 1.50], toy.groups["C*"])      # noise, too small, a pulse
     assert toy.cuts.quiet(data).tolist() == [True, False, False]
 
 
 def test_one_channel_with_a_pulse_is_enough(toy):
-    data = events([0.55, 0.55], toy.rq.phonon_channels)
-    data[f"{toy.rq.phonon_channels[-1]}max"][1] *= 10
+    data = events([0.55, 0.55], toy.groups["C*"])
+    data[f"{toy.groups['C*'][-1]}max"][1] *= 10
     assert toy.cuts.quiet(data).tolist() == [True, False]
 
 
+def test_every_cut_says_what_it_needs(toy):
+    assert [c.name for c in toy.list_cuts()] == ["quiet", "random_triggers"]
+    assert all(c.summary and c.needs for c in toy.list_cuts())
+
+
 def test_random_triggers(toy):
-    assert toy.cuts.random_triggers({"EventType": np.array([1, 2])}).tolist() == [False, True]
+    assert toy.cuts.random_triggers({"trigger_type": np.array([1, 2])}).tolist() == [False, True]

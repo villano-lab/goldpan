@@ -35,7 +35,7 @@ integer `format_version` (1)::
     evidence = "where the numbers come from"           # required: what a reader needs to judge the entry
 
     [detectors."NAI-S2"]
-    number = 1                                         # the N of zip<N> in RQ files, the detector number of the MIDAS ODB
+    number = 1                                         # the N of the detector tree in RQ files, the detector number of the MIDAS ODB
     readout = "DCRC_RUN76"
     status = "inferred"
     evidence = "..."
@@ -99,7 +99,7 @@ class DetectorRecord:
     """A detector: its identity, its readout, and per file format the defaults of `[sources.read]`."""
     name: str
     number: Optional[int]
-    """The N of `zip<N>` in RQ files and the detector number of the MIDAS ODB (`Det07` is 7)."""
+    """The N of the detector tree in RQ files and the detector number of the MIDAS ODB (`Det07` is 7)."""
     type_code: Optional[int]
     """The ODB `DetectorType` (710 and 711 are Ge and Si HV, 700 and 701 iZIP)."""
     tower: Optional[int]

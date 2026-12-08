@@ -3,7 +3,7 @@
 The idea is the excursion ratio of `goldpan.quantities`, `|max| / std` per channel, computed from the RQs a reconstruction
 has already stored, so that selecting clean random triggers needs no raw-file access::
 
-    ratios = phonon_log_ratios(rqs, channels)                  # log10(|max| / std) of each channel
+    ratios = log_ratios(rqs, channels)                         # log10(|max| / std) of each channel
     clean = tight_randoms(ratios, low, pileup_thresholds, tight_ranges)
 
 What this module does **not** contain is any analysis result: the per-channel thresholds, floors and ranges are derived
@@ -66,17 +66,24 @@ def log_excursion_ratio_rq(amp, std):
 
 
 @status(DONE)
-def phonon_log_ratios(rqs, channels):
-    """`log10(|P<ch>max| / P<ch>std)` for each of `channels` that has both RQs in `rqs` (a mapping of RQ name to array).
+def log_ratios(rqs, channels, max_scale=1.0):
+    """`log10(|<ch>max * max_scale| / <ch>std)` for each of `channels` that has both in `rqs` (a mapping of name to array).
 
-    Ready for `pileup_randoms`, `loose_randoms` and `tight_randoms`. A zero `std` gives infinity, not an error.
+    `max_scale` brings `<ch>max` into the unit of `<ch>std`; the default 1 says they share it. Ready for `pileup_randoms`,
+    `loose_randoms` and `tight_randoms`. A zero `std` gives infinity, not an error.
     """
     out = {}
     for ch in channels:
         if f"{ch}max" in rqs and f"{ch}std" in rqs:
             with np.errstate(divide="ignore", invalid="ignore"):
-                out[ch] = log_excursion_ratio_rq(channel_max_amps(rqs[f"{ch}max"]), rqs[f"{ch}std"])
+                out[ch] = log_excursion_ratio_rq(np.asarray(rqs[f"{ch}max"]) * max_scale, rqs[f"{ch}std"])
     return out
+
+
+@status(DONE)
+def phonon_log_ratios(rqs, channels):
+    """`log_ratios` for files whose `<ch>max` is in microamps and `<ch>std` in amps (see `MAX_RQ_UA_TO_A`)."""
+    return log_ratios(rqs, channels, max_scale=MAX_RQ_UA_TO_A)
 
 
 @status(DONE)

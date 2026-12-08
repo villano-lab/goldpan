@@ -45,7 +45,7 @@ def env(tmp_path, monkeypatch):
 
 
 def load_(dataset, rqs=RQS, **kw):
-    return load(dataset, rqs, phonon_channels=CHANNELS, **kw)
+    return load(dataset, rqs, phonon_channels=CHANNELS, layout=ss.LAYOUT, **kw)
 
 
 # ---- the call -------------------------------------------------------------------------------------------------------
@@ -211,7 +211,11 @@ def test_a_series_may_have_any_simple_name_and_a_pattern_narrows_it(env):
 def test_expand_branches_replaces_p_star_once_per_name_and_keeps_the_order():
     assert rqdata.expand_branches(["EventType", "P*max", "EventType"], ["PA", "PB"]) == ["EventType", "PAmax", "PBmax"]
     assert rqdata.expand_branches(["P*"], ["PA"]) == ["PA"]
-    assert rqdata.expand_branches(["P*max"])[0] == "PAS1max" and len(rqdata.expand_branches(["P*max"])) == 12
+    assert rqdata.expand_branches(["P*max"]) == ["P*max"]                       # no group is built in
+    groups = {"X*": ["XA", "XB"], "XY*": ["XY1"]}
+    assert rqdata.expand_branches(["X*max", "XY*max", "aX*"], groups=groups) == ["XAmax", "XBmax", "XY1max", "aX*"]
+    with pytest.raises(ValueError, match="ending in"):
+        rqdata.expand_branches(["x"], groups={"X": ["XA"]})
 
 
 def test_series_list_accepts_a_name_a_list_or_a_csv(tmp_path):

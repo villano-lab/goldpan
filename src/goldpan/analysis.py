@@ -7,7 +7,7 @@ number, live in the analysis repository, which is versioned by itself and may be
     from goldpan import analysis, rqdata
 
     a = analysis.load("~/my-analysis")          # or analysis.load() with the environment variable GOLDPAN_ANALYSIS
-    data = rqdata.load("quiet", ["P*max", "P*std"], analysis=a)
+    data = rqdata.load("quiet_week", a.needs("quiet_randoms"), analysis=a)
     keep = a.cuts.quiet_randoms(data)
 
 **The folder.** Only `analysis.toml` is required::
@@ -26,9 +26,14 @@ number, live in the analysis repository, which is versioned by itself and may be
 
     [rq]                                        # optional, and so is every key of it
     files = "/data/*_{series}.root"             # see goldpan.rqdata.find_file
-    detector = 1                                # the N of the zip<N> tree
-    phonon_channels = ["PA", "PB"]              # what P* stands for
+    detector = 1                                # the N of the detector tree
     all_files = false                           # true if a series is several files (dumps): read every match
+
+    [rq.layout]                                 # optional: the names in your files, where they differ from the defaults
+    directory = "rq"                            # see goldpan.adapters.rq_root.Layout
+
+    [groups]                                    # optional: shorthands ending in *, as many as you like
+    "C*" = ["CA", "CB"]                         # C*max then means CAmax and CBmax
 
     [cuts]
     module = "cuts"                             # the folder or .py file of the cut functions; "cuts" if there is one
@@ -42,12 +47,21 @@ folder; the CSV has a `series` column and lines starting with `#` are comments. 
 `rqdata`, so existing lists work as they are. Once a result uses a dataset, do not change it: make a new name.
 
 **Cuts.** `a.cuts` is the module of the folder, loaded from it directly, with no change of `sys.path` or `PYTHONPATH`. A cut is
-a plain function: data in, one boolean per event out (True = keep). Loading it **runs the code of that folder**, so only point
-`goldpan` at a repository you trust.
+a plain function: data in, one boolean per event out (True = keep). Mark it with `cut`, saying what it needs::
+
+    from goldpan.analysis import cut
+
+    @cut(needs=["C*max", "C*std"])
+    def quiet(data):
+        ...                                     # its docstring says what is kept
+
+`a.list_cuts()` then lists the marked cuts and `a.needs("quiet")` gives the quantities to load. Loading the cuts **runs the code
+of that folder**, so only point `goldpan` at a repository you trust.
 """
 import hashlib
 import importlib.metadata
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -57,9 +71,10 @@ import tomllib
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from . import registry as _registry
+from .adapters.rq_root import Layout, as_layout
 from .status import DONE, status
 
 ENV_VAR = "GOLDPAN_ANALYSIS"
@@ -75,8 +90,8 @@ class RQSettings:
     """The `[rq]` table of `analysis.toml`; `None` for what it does not say."""
     files: Optional[str] = None
     detector: Optional[int] = None
-    phonon_channels: Optional[tuple] = None
     all_files: Optional[bool] = None
+    layout: Optional[Layout] = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +101,48 @@ class DatasetEntry:
     csv: Path
     description: str = ""
     created: str = ""
+
+
+@dataclass(frozen=True)
+class CutInfo:
+    """One marked cut: its name, the first line of its docstring, the quantities it needs and the function."""
+    name: str
+    summary: str
+    needs: tuple
+    function: Callable
+
+
+class CutList(list):
+    """The `CutInfo`s of an analysis; printed, one line per cut."""
+
+    def __repr__(self) -> str:
+        if not self:
+            return "no cuts are marked with @cut"
+        width = max(len(c.name) for c in self)
+        return "\n".join(f"{c.name:<{width}}  {c.summary}  [needs: {', '.join(c.needs) or 'nothing'}]" for c in self)
+
+
+@status(DONE)
+def cut(*, needs):
+    """Mark a function as a cut: `@cut(needs=["C*max", "C*std"])`, the quantities (group shorthands allowed) it reads."""
+    if isinstance(needs, str) or not all(isinstance(n, str) and n for n in needs):
+        raise TypeError(f"needs is a list of quantity names, not {needs!r}")
+
+    def mark(function):
+        function.goldpan_needs = tuple(needs)
+        return function
+    return mark
+
+
+def _groups(where: str, table) -> dict:
+    if not isinstance(table, dict):
+        raise ValueError(f"{where} [groups]: must be a table")
+    for name, channels in table.items():
+        if not (name.endswith("*") and len(name) > 1):
+            raise ValueError(f"{where} [groups]: a group is a name ending in *, like \"C*\", not {name!r}")
+        if not (isinstance(channels, list) and channels and all(isinstance(c, str) and c for c in channels)):
+            raise ValueError(f"{where} [groups]: {name!r} must be a list of channel names")
+    return {name: tuple(channels) for name, channels in table.items()}
 
 
 def _unknown(where: str, table, allowed: set) -> None:
@@ -117,25 +174,35 @@ def _check_requires(where: str, requires) -> None:
 
 
 def _rq_settings(where: str, table) -> RQSettings:
-    _unknown(f"{where} [rq]", table, {"files", "detector", "phonon_channels", "all_files"})
-    files, detector, channels = table.get("files"), table.get("detector"), table.get("phonon_channels")
+    if isinstance(table, dict) and "phonon_channels" in table:
+        raise ValueError(f"{where} [rq]: phonon_channels is now a group: write a [groups] table with \"P*\" = [...]")
+    _unknown(f"{where} [rq]", table, {"files", "detector", "all_files", "layout"})
+    files, detector = table.get("files"), table.get("detector")
     if files is not None and not (isinstance(files, str) and "{series}" in files):
         raise ValueError(f"{where} [rq]: files must be a pattern with {{series}} in it, not {files!r}")
     if detector is not None and not (isinstance(detector, int) and not isinstance(detector, bool)):
-        raise ValueError(f"{where} [rq]: detector must be the whole number N of the zip<N> tree, not {detector!r}")
-    if channels is not None and not (isinstance(channels, list) and channels and all(isinstance(c, str) for c in channels)):
-        raise ValueError(f"{where} [rq]: phonon_channels must be a list of channel names")
+        raise ValueError(f"{where} [rq]: detector must be the whole number N of the detector tree, not {detector!r}")
     all_files = table.get("all_files")
     if all_files is not None and not isinstance(all_files, bool):
         raise ValueError(f"{where} [rq]: all_files must be true or false, not {all_files!r}")
-    return RQSettings(files, detector, None if channels is None else tuple(channels), all_files)
+    layout = table.get("layout")
+    if layout is not None:
+        if not isinstance(layout, dict):
+            raise ValueError(f"{where} [rq.layout]: must be a table")
+        try:
+            layout = as_layout(layout)
+        except ValueError as e:
+            raise ValueError(f"{where} [rq.layout]: {e}") from None
+    return RQSettings(files, detector, all_files, layout)
 
 
 class Analysis:
-    """One analysis repository, as read by `load`: `.folder`, `.name`, `.series_pattern`, `.rq`, `.registry`, `.cuts` and the datasets."""
+    """One analysis repository, as read by `load`: `.folder`, `.name`, `.series_pattern`, `.rq`, `.groups`, `.registry`, `.cuts` and the datasets."""
 
-    def __init__(self, folder: Path, name: str, rq: RQSettings, cuts_module: Optional[str], series_pattern: Optional[str] = None):
+    def __init__(self, folder: Path, name: str, rq: RQSettings, cuts_module: Optional[str], series_pattern: Optional[str] = None,
+                 groups: Optional[dict] = None):
         self.folder, self.name, self.rq, self.series_pattern = folder, name, rq, series_pattern
+        self.groups = dict(groups or {})
         self._cuts_name, self._cuts, self._registry = cuts_module, None, None
 
     def __repr__(self) -> str:
@@ -172,6 +239,20 @@ class Analysis:
                 raise
             self._cuts = module
         return self._cuts
+
+    def list_cuts(self) -> CutList:
+        """The functions of the cuts module marked with `goldpan.analysis.cut`, by name; printing the result gives one line each."""
+        return CutList(CutInfo(name, (inspect.getdoc(f) or "").split("\n")[0], f.goldpan_needs, f)
+                       for name, f in sorted(vars(self.cuts).items())
+                       if not name.startswith("_") and callable(f) and hasattr(f, "goldpan_needs"))
+
+    def needs(self, *names: str) -> list:
+        """The quantities the named cuts need (all marked cuts if none is named), each once: what to give `rqdata.load`."""
+        cuts = {c.name: c for c in self.list_cuts()}
+        unknown = [n for n in names if n not in cuts]
+        if unknown:
+            raise KeyError(f"no cut {unknown} marked with @cut in {self.name} (cuts: {sorted(cuts)})")
+        return list(dict.fromkeys(q for n in (names or cuts) for q in cuts[n].needs))
 
     # ---- datasets ----
 
@@ -262,7 +343,7 @@ def load(folder=None) -> Analysis:
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{manifest}: not valid TOML: {e}") from None
     where = str(manifest)
-    _unknown(where, table, {"format_version", "name", "requires_goldpan", "series_pattern", "rq", "cuts"})
+    _unknown(where, table, {"format_version", "name", "requires_goldpan", "series_pattern", "rq", "groups", "cuts"})
     if table.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"{where}: format_version must be {FORMAT_VERSION}, not {table.get('format_version')!r}")
     name = table.get("name")
@@ -280,4 +361,5 @@ def load(folder=None) -> Analysis:
     module = cuts.get("module")
     if module is not None and not (isinstance(module, str) and module.isidentifier()):
         raise ValueError(f"{where} [cuts]: module must be the name of a folder or .py file in the analysis folder, not {module!r}")
-    return Analysis(folder, name, _rq_settings(where, table.get("rq", {})), module, series_pattern)
+    return Analysis(folder, name, _rq_settings(where, table.get("rq", {})), module, series_pattern,
+                    _groups(where, table.get("groups", {})))

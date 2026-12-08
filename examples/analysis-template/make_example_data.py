@@ -12,7 +12,7 @@ import numpy as np
 import uproot
 
 SERIES = ("99261201_010000", "99261201_020000", "99261202_010000")      # invented
-CHANNELS = ("PA", "PB", "PC")
+CHANNELS = ("CA", "CB", "CC")
 N_EVENTS = 1000
 
 
@@ -21,18 +21,18 @@ def write(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for k, series in enumerate(SERIES):
         rng = np.random.default_rng(k)
-        event_type = np.where(rng.random(N_EVENTS) < 0.5, 1, 2)
-        pulse = (event_type == 1) | (rng.random(N_EVENTS) < 0.1)       # physics triggers, and pile-up in some randoms
-        zip_tree = {}
+        trigger_type = np.where(rng.random(N_EVENTS) < 0.5, 1, 2)       # 1 physics, 2 random
+        pulse = (trigger_type == 1) | (rng.random(N_EVENTS) < 0.1)       # physics triggers, and pile-up in some randoms
+        detector_tree = {}
         for ch in CHANNELS:
-            std = rng.normal(2e-8, 1e-9, N_EVENTS)
+            std = rng.normal(2.0, 0.1, N_EVENTS)
             log_ratio = np.where(pulse, rng.uniform(1.0, 2.0, N_EVENTS), rng.normal(0.55, 0.04, N_EVENTS))
-            zip_tree[f"{ch}std"] = std                                     # amps
-            zip_tree[f"{ch}max"] = 10 ** log_ratio * std / 1e-6            # microamps
+            detector_tree[f"{ch}std"] = std                                # max and std in the same (arbitrary) unit
+            detector_tree[f"{ch}max"] = 10 ** log_ratio * std
         with uproot.recreate(folder / f"{series}.root") as f:
-            f["rqDir/eventTree"] = {"DumpNumber": np.ones(N_EVENTS, dtype=np.int64),
-                                    "EventNumber": np.arange(N_EVENTS, dtype=np.int64), "EventType": event_type}
-            f["rqDir/zip1"] = zip_tree
+            f["rq/events"] = {"dump": np.ones(N_EVENTS, dtype=np.int64), "event": np.arange(N_EVENTS, dtype=np.int64),
+                              "trigger_type": trigger_type}
+            f["rq/det1"] = detector_tree
     return folder
 
 
