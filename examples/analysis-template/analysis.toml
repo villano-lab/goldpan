@@ -8,6 +8,7 @@ requires_goldpan = ">=0.4"
 files = "~/toy-rq/{series}.root"           # {series} is replaced by each series name
 detector = 1                               # the N of the zip<N> tree
 phonon_channels = ["PA", "PB", "PC"]       # what P* stands for
+all_files = false                          # true if a series is several files (dumps), to read them all
 
 [cuts]
 module = "cuts"                            # the folder with the cut functions

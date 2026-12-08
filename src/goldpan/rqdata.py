@@ -22,6 +22,10 @@ first, then in `zip<N>`; a branch a file does not have is filled with NaN for th
   with one file per dump, like Run 76, is `files="/data/{series}_F*.root"` with `all_files=True`: every match is read, in name order);
 * `GOLDPAN_RQ_DETECTOR` (or `detector=`): the number `N` of the `zip<N>` tree.
 
+**A series** is a named set of events recorded together. It may be stored in one file or in several (its dumps). When several
+files match a series, `load` reads only the last in name order, which is right for copies of the same events (processed again) and
+wrong for dumps: for dumps say `all_files=True`, or `all_files = true` under `[rq]` of an analysis.
+
 **Series names.** A series is any simple name: letters, digits, `_`, `-`, `+` and `.`, starting with a letter or a digit, and not
 ending in `.csv`. How an experiment writes its names is not in this library: an analysis repository may declare a
 `series_pattern` (see `goldpan.analysis`), and then a name that does not fit is an error. A **single** name for which there is no
@@ -231,22 +235,23 @@ def _read_files(files: dict, requested: list, detector: int) -> dict:
 @status(DONE)
 def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, cache: bool = True, refresh: bool = False,
          verbose: bool = True, files: Union[str, Callable, None] = None, phonon_channels: Optional[Sequence[str]] = None,
-         all_files: bool = False, analysis=None) -> RQData:
+         all_files: Optional[bool] = None, analysis=None) -> RQData:
     """All the requested RQs of every series of `dataset`, concatenated (see the module documentation).
 
     `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. A single name with no file
     raises `ValueError` (see *Series names* above). `rqs`: branch names, patterns
     and `P*` names. `detector`: the number `N` of the `zip<N>` tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
     are (default `$GOLDPAN_RQ_FILES`), see `find_file`. `cache=False` bypasses the cache and `refresh=True` reads again and
-    replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one;
-    `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
+    replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one
+    (default: what the analysis says, else the last one); `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
 
     `analysis`: an analysis repository (`goldpan.analysis.load`). `dataset` may then also be the name of one of its datasets, and
-    its `analysis.toml` supplies `series_pattern`, `phonon_channels`, and `files` and `detector` where neither the call nor the environment does."""
+    its `analysis.toml` supplies `series_pattern`, `phonon_channels`, `all_files`, and `files` and `detector` where neither the call nor the environment does."""
     t0 = time.time()
     listed, series_pattern, named = dataset, None, False
     if analysis is not None:
         series_pattern = analysis.series_pattern
+        all_files = all_files if all_files is not None else analysis.rq.all_files
         if isinstance(dataset, str) and dataset in analysis.datasets():
             listed, named = analysis.dataset(dataset), True
         phonon_channels = phonon_channels if phonon_channels is not None else analysis.rq.phonon_channels

@@ -1,6 +1,6 @@
 # Make a dataset
 
-A **dataset** is a named list of series. The name is yours to choose and means nothing to `goldpan`: `example_list` in the example and `another_list` below are arbitrary. A name lets a notebook say `"example_list"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
+A **series** is a named set of events recorded together, in one file or several ({doc}`starting-an-analysis`). A **dataset** is a named list of series. The name is yours to choose and means nothing to `goldpan`: `example_list` in the example and `another_list` below are arbitrary. A name lets a notebook say `"example_list"` instead of repeating the series, and lets someone else get the same events later. It lives in your analysis repository ({doc}`starting-an-analysis`); the commands below use the example one.
 
 ## 1. Write the list
 
