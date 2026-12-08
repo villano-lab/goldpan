@@ -11,6 +11,7 @@ from goldpan.rq_cuts import (
     excursion_ratio_rq,
     log_excursion_ratio_rq,
     loose_randoms,
+    log_ratios,
     phonon_log_ratios,
     pileup_randoms,
     pt_std_proxy,
@@ -53,6 +54,12 @@ def test_phonon_log_ratios_uses_the_channels_given_that_have_both_rqs():
     np.testing.assert_allclose(out["PAS1"], [0.0])
     np.testing.assert_allclose(out["PBS1"], [1.0])
     assert set(phonon_log_ratios(rqs, ["PAS1"])) == {"PAS1"}
+
+
+def test_log_ratios_assumes_one_unit_unless_told():
+    rqs = {"CAmax": np.array([200.0]), "CAstd": np.array([2.0])}
+    assert log_ratios(rqs, ["CA"])["CA"] == pytest.approx([2.0])
+    assert log_ratios(rqs, ["CA"], max_scale=0.1)["CA"] == pytest.approx([1.0])
 
 
 def test_phonon_log_ratios_does_not_raise_on_a_zero_std():

@@ -111,8 +111,8 @@ A detector name that is not in any registry is only a label, as before. `Dataset
     q = ds.processed()                      # only the processed quantities, no pulses: small and fast
     ev.quantities["Side2pA"]["current_max"]
 
-With `output_format = "root"` the quantities are written as ROOT files in the layout of the collaboration's RQ files (`rqDir/eventTree`
-and `rqDir/zip<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2pA_adc_max`); `root_detector` is that `N`. Read them with
+With `output_format = "root"` the quantities are written as ROOT files in the default RQ layout (`rq/events`
+and `rq/det<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2pA_adc_max`); `root_detector` is that `N`. Read them with
 `goldpan.adapters.rq_root.read`: `Dataset.processed()` reads the Parquet output only.
 
 The processed quantities are stored one record per channel (`quantities["Side2pA"]["adc_max"]`), keyed by `series`, `dump`,
@@ -258,7 +258,7 @@ class DatasetSpec:
     output_format: str = "parquet"
     """`"parquet"` (a goldpan dataset) or `"root"` (RQ-style ROOT files, `goldpan.adapters.rq_root.write`)."""
     root_detector: Optional[int] = None
-    """The number `N` of the `zip<N>` tree of the ROOT output; required with `output_format = "root"` (written in the file, or the
+    """The number `N` of the detector tree of the ROOT output; required with `output_format = "root"` (written in the file, or the
     `number` of the registry's record of the detector), otherwise `None`."""
     registry: Optional[_registry.Registry] = None
     """The registry the definition names (or, if it names none, the environment variable); empty if there is none."""
@@ -361,7 +361,7 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
         raise ValueError(f"{path}: [dataset] output_format must be one of {list(_OUTPUT_FORMATS)}, not {output_format!r}")
     root_detector = d.get("root_detector")
     if root_detector is not None and (not isinstance(root_detector, int) or isinstance(root_detector, bool) or root_detector < 0):
-        raise ValueError(f"{path}: root_detector must be a whole number, the N of the zip<N> tree (output_format = \"root\" needs root_detector = N)")
+        raise ValueError(f"{path}: root_detector must be a whole number, the N of the detector tree (output_format = \"root\" needs root_detector = N)")
     if output_format != "root" and root_detector is not None:
         raise ValueError(f"{path}: root_detector only applies with output_format = \"root\"")
 
@@ -403,7 +403,7 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
         numbers = {s.detector_record.number for s in sources if s.detector_record is not None and s.detector_record.number is not None}
         if root_detector is None:
             if len(numbers) != 1:
-                raise ValueError(f"{path}: output_format = \"root\" needs root_detector = N, the number of the zip<N> tree (a whole number), "
+                raise ValueError(f"{path}: output_format = \"root\" needs root_detector = N, the number of the detector tree (a whole number), "
                                  "or one detector in a registry that has a `number`" + (f" (the sources have {sorted(numbers)})" if numbers else ""))
             root_detector = next(iter(numbers))
         elif numbers and numbers != {root_detector}:

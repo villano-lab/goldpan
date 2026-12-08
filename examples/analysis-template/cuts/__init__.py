@@ -4,7 +4,7 @@ boolean per event, True for an event to keep::
     from goldpan import analysis, rqdata
 
     toy = analysis.load("<this folder>")
-    data = rqdata.load("example_list", toy.cuts.QUIET_RQS, analysis=toy)
+    data = rqdata.load("example_list", toy.needs("random_triggers", "quiet"), analysis=toy)
     keep = toy.cuts.random_triggers(data) & toy.cuts.quiet(data)
 """
-from .randoms import QUIET_RQS, quiet, random_triggers
+from .randoms import quiet, random_triggers

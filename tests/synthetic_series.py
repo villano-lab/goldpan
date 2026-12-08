@@ -358,6 +358,11 @@ def write_rq_parquet(dump: Dump, outdir) -> Path:
 EVENT_LEVEL_RQS = ("EventNumber", "DumpNumber", "EventType", "TriggerDetectorNum", "PTOFamps", "PTOFdelay")
 
 
+LAYOUT = {"directory": "rqDir", "event_tree": "eventTree", "detector_tree": "zip{n}",
+          "series": "SeriesNumber", "dump": "DumpNumber", "event": "EventNumber"}
+"""The names inside these ROOT files, which are not the defaults of `goldpan`: give them as `layout=`."""
+
+
 def write_rq_root(dump: Dump, outdir) -> Path:
     """`<outdir>/<series>_<dump>.root`: the RQs in `rqDir/eventTree` (event level) and `rqDir/zip1` (per channel), like the
     collaboration's processed files."""

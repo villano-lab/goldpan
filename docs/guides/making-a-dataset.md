@@ -36,8 +36,8 @@ print(list(toy.datasets()))
 ```python
 from goldpan import rqdata
 
-data = rqdata.load("another_list", ["EventType"], analysis=toy)
-print(len(data["EventType"]), "events; series without a file:", data.skipped)
+data = rqdata.load("another_list", ["trigger_type"], analysis=toy)
+print(len(data["trigger_type"]), "events; series without a file:", data.skipped)
 ```
 
 Read the second line of output: a series of a dataset with no file is **skipped, not an error**, and is listed in `data.skipped`. (A single name given to `load`, with no dataset and no file of that name, is an error.) `data.files` says which file each series came from.

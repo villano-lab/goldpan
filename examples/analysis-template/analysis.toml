@@ -2,13 +2,23 @@
 format_version = 1
 name = "toy"
 requires_goldpan = ">=0.4"
-# series_pattern = '\d{8}_\d{4,6}'         # optional: the form of your series names; without it any simple name will do
+# series_pattern = '\d{8}_\d{6}'           # optional: the form of your series names; without it any simple name will do
 
 [rq]                                       # where the processed quantities (RQs) are, and how to read them
 files = "~/toy-rq/{series}.root"           # {series} is replaced by each series name
-detector = 1                               # the N of the zip<N> tree
-phonon_channels = ["PA", "PB", "PC"]       # what P* stands for
+detector = 1                               # which detector's tree to read: det<N>
 all_files = false                          # true if a series is several files (dumps), to read them all
+
+# [rq.layout]                              # only if the names inside your files differ from these defaults
+# directory = "rq"
+# event_tree = "events"
+# detector_tree = "det{n}"
+# series = "series"
+# dump = "dump"
+# event = "event"
+
+[groups]                                   # shorthands for lists of channels: as many as you like, each ending in *
+"C*" = ["CA", "CB", "CC"]                  # C*max means CAmax, CBmax and CCmax
 
 [cuts]
 module = "cuts"                            # the folder with the cut functions
