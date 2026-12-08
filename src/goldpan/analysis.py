@@ -113,7 +113,7 @@ class CutInfo:
 
 
 class CutList(list):
-    """The `CutInfo`s of an analysis; printed, one line per cut."""
+    """A list of `CutInfo`, one per cut of an analysis; printed, one line per cut."""
 
     def __repr__(self) -> str:
         if not self:
