@@ -284,21 +284,24 @@ def _leaves(pf) -> dict:
 
 def _as_numpy(array):
     if isinstance(array, pa.ChunkedArray):
-        array = array.combine_chunks()
+        array = array.combine_chunks() if array.num_chunks != 1 else array.chunk(0)
     if pa.types.is_list(array.type) or pa.types.is_large_list(array.type) or pa.types.is_fixed_size_list(array.type):
         return ak.from_arrow(array)                                   # ragged: stays awkward
-    out = array.to_numpy(zero_copy_only=False)
-    return np.array(out.tolist(), dtype=str) if out.dtype.kind == "O" else out
+    if pa.types.is_string(array.type) or pa.types.is_large_string(array.type):
+        return np.array(array.to_pylist(), dtype=str)
+    return array.to_numpy(zero_copy_only=False)
 
 
 @status(DONE)
 def read_rq(path, rqs=None, *, detector: Optional[str] = None) -> RQData:
     """The quantities of the stream of one detector (or a single file) as an `RQData`: no traces are read. `rqs`: the names to read
     (`*` and `?` allowed), `None` for all; a plain name that is not there is NaN. Only the columns asked for are read. Names:
-    the column's own name, and `<channel>_<quantity>` for a record column of a format 1 file."""
-    files = _files(path, detector)
-    parts = []
-    for file in files:
+    the column's own name, and `<channel>_<quantity>` for a record column of a format 1 file.
+
+    The tables of the files are joined as Arrow tables and each column is made a numpy array once, which keeps the peak memory near
+    the size of the result (a dataset of thousands of files and millions of events)."""
+    tables, seen = [], []
+    for file in _files(path, detector):
         pf, _, _ = _open(file)
         leaves = _leaves(pf)
         wanted = [k for k in KEY_COLUMNS if k in leaves]
@@ -308,24 +311,20 @@ def read_rq(path, rqs=None, *, detector: Optional[str] = None) -> RQData:
             else:
                 hits = [name] if name in leaves else []
             wanted += [h for h in hits if h not in wanted]
-        paths = []
-        for k in wanted:
-            column, inner = leaves[k]
-            paths.append(column if inner is None else f"{column}.{inner}")
-        table = pf.read(columns=sorted(set(paths), key=paths.index))
-        part = RQData()
-        for k in wanted:
-            column, inner = leaves[k]
-            array = table.column(column)
-            if inner is not None:
-                array = pa.chunked_array([c.field(inner) for c in array.chunks]) if array.num_chunks else array
-            part[k] = _as_numpy(array)
-        n = table.num_rows
-        for name in (rqs or []):
-            if not any(c in name for c in "*?[") and name not in part:
-                part[name] = np.full(n, np.nan)
-        parts.append(part)
-    return parts[0] if len(parts) == 1 else RQData.concatenate(*parts)
+        sources = [leaves[k][0] if leaves[k][1] is None else f"{leaves[k][0]}.{leaves[k][1]}" for k in wanted]
+        table = pf.read(columns=list(dict.fromkeys(sources))).flatten().select(sources).rename_columns(wanted)
+        tables.append(table)
+        seen += [k for k in wanted if k not in seen]
+    joined = pa.concat_tables(tables, promote_options="permissive")          # a column a file lacks is null, so NaN below
+    out = RQData()
+    for k in seen:
+        column = joined.column(k)
+        out[k] = _as_numpy(column)
+    n = joined.num_rows
+    for name in (rqs or []):
+        if not any(c in name for c in "*?[") and name not in out:
+            out[name] = np.full(n, np.nan)
+    return out
 
 
 @status(DONE)

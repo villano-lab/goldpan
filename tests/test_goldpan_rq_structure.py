@@ -188,3 +188,17 @@ def test_an_unfinished_run_is_warned_about_by_load_of_a_definition(tmp_path):
                     encoding="utf-8")
     with pytest.warns(UserWarning, match="did not finish"):
         rqdata.load("S1", ["A_adc_max"], definition=spec, cache=False, verbose=False)
+
+
+def test_read_rq_of_files_with_different_columns_fills_nan(tmp_path):
+    first = with_quantities(pulses(dump="F0001", n=3))
+    second = pulses(dump="F0002", n=2, offset=10)
+    second = Events(second.detector, {}, ak.Array({**{k: second.quantities[k] for k in ak.fields(second.quantities)},
+                                                 "A": ak.zip({"adc_max": second.trace("A").max(axis=1)}, depth_limit=1)}), {})
+    parquet.write(first, tmp_path / "one")
+    parquet.write(second, tmp_path / "two")
+    files = [tmp_path / "one" / "TOY" / "S1_F0001.parquet", tmp_path / "two" / "TOY" / "S1_F0002.parquet"]
+    t = RQData.concatenate(*[parquet.read_rq(f) for f in files])
+    both = parquet.read_rq(files[0], ["A_adc_max", "A_std", "B_adc_max"])
+    assert t.n_events == 5 and np.isnan(t["A_std"][3:]).all() and np.isnan(t["B_adc_max"][3:]).all()
+    assert not np.isnan(both["A_std"]).any()
