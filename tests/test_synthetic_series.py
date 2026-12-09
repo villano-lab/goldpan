@@ -116,20 +116,20 @@ def test_the_idx_adapter_reads_the_sensors_and_agrees_with_the_goldpan_dataset(o
     for dump in dumps:
         ev = idx.read(out["idx"] / f"{dump.series}_{dump.dump}", detector_name="NSDF", channels=channels, config=ss.CONFIG,
                       roles={n: "phonon" for n in channels})
-        assert ev.n_events == dump.n_events and ev.quantities["dump"].to_list() == [dump.dump] * dump.n_events
-        assert ev.quantities["trigger_type"].to_list() == [ss.TRIGGER_TYPES[t] for t in dump.trigger_type]
+        assert ev.n_events == dump.n_events and ev.quantities["dump"].tolist() == [dump.dump] * dump.n_events
+        assert ev.quantities["trigger_type"].tolist() == [ss.TRIGGER_TYPES[t] for t in dump.trigger_type]
         for n, b, i in ss.sensors():
             np.testing.assert_array_equal(ev.trace(n), dump.traces[:, b, i, :].astype(float))
     native = parquet.read(out["goldpan"])
     assert len(native) == 24 and native.detector.channel_names() == NAMES
-    first = native.select(np.asarray(native.quantities["dump"].to_list()) == "F0001")
+    first = native.select(np.asarray(native.quantities["dump"].tolist()) == "F0001")
     np.testing.assert_array_equal(first.trace("Side2pC"), dumps[0].traces[:, 0, 0, :])
 
 
 def test_the_goldpan_dataset_keeps_the_events_and_the_readout(out, dumps):
     ev = parquet.read(out["goldpan"])
     assert ev.detector.readout.config() == ss.CONFIG
-    assert ev.quantities["event"].to_list() == list(dumps[0].event) + list(dumps[1].event)
+    assert ev.quantities["event"].tolist() == list(dumps[0].event) + list(dumps[1].event)
     assert ev.trace("Side2pA").dtype == np.uint16
 
 

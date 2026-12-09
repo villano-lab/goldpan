@@ -65,4 +65,4 @@ def test_dump_writes_and_reads_back_a_step_with_sources(tmp_path, raw):
 
 
 def test_the_format_version_says_9():
-    assert dataset.FORMAT_VERSION == 9
+    assert dataset.FORMAT_VERSION == 10

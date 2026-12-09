@@ -90,7 +90,7 @@ def test_compute_adds_a_record_per_channel_to_an_events():
     traces = {"A": np.stack([ramp_trace(10.0), ramp_trace(20.0)]), "B": np.stack([ramp_trace(1.0), ramp_trace(2.0)])}
     ev = Events.from_arrays(detector, traces, series="x", dump="F1")
     out = compute(ev, {"max": pulse_max, "tmax": max_time}, channels=["A", "B"])
-    assert out.quantities["A"]["max"].to_list() == pytest.approx([10.0, 20.0])
-    assert out.quantities["B"]["max"].to_list() == pytest.approx([1.0, 2.0])
-    assert out.quantities["A"]["tmax"].to_list() == pytest.approx([110 * 1.6e-6] * 2)
+    assert out.quantities["A_max"].tolist() == pytest.approx([10.0, 20.0])
+    assert out.quantities["B_max"].tolist() == pytest.approx([1.0, 2.0])
+    assert out.quantities["A_tmax"].tolist() == pytest.approx([110 * 1.6e-6] * 2)
     assert "A" not in ev.quantities.fields                                   # the original is unchanged

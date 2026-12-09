@@ -67,7 +67,7 @@ def test_read_attaches_the_processed_quantities_to_events_that_already_have_the_
     processed = toy_events().with_quantities(trigger_type=labels, A=ak.zip({"adc_max": np.arange(4.0)}))
     parquet.write(processed, ds.spec.output)
     ev = ds.read()
-    assert ev.quantities["trigger_type"].to_list() == labels.tolist() and ev.quantities["A"]["adc_max"].to_list() == [0.0, 1.0, 2.0, 3.0]
+    assert ev.quantities["trigger_type"].tolist() == labels.tolist() and ev.quantities["A_adc_max"].tolist() == [0.0, 1.0, 2.0, 3.0]
 
 
 def test_a_relative_output_goes_under_goldsluice_output_when_it_is_set_and_a_full_path_never_does(tmp_path, raw, monkeypatch):
@@ -121,10 +121,10 @@ def test_processed_joins_the_series_values_to_the_events_when_it_reads_them(tmp_
     ds = Dataset.open(ds_path)
     parquet.write(Events.concatenate(toy_events(3, series="S1"), toy_events(2, series="S1_other", dump="F0002")), ds.spec.output)
     q = ds.processed().quantities
-    assert q["hv_v"].to_list() == [-34.0] * 3 + [0.0] * 2 and q["trigger"].to_list() == ["DCRC1pA 2"] * 3 + ["DCRC1pA 100"] * 2
-    assert "hv_v" not in ds.processed(metadata=False).quantities.fields                     # asked not to
+    assert q["hv_v"].tolist() == [-34.0] * 3 + [0.0] * 2 and q["trigger"].tolist() == ["DCRC1pA 2"] * 3 + ["DCRC1pA 100"] * 2
+    assert "hv_v" not in ds.processed(metadata=False).quantities                     # asked not to
     (tmp_path / "series.csv").write_text(SERIES_CSV.replace("S2", "S1_other").replace("-34.0", "-36.0"), encoding="utf-8")
-    assert Dataset.open(ds_path).processed().quantities["hv_v"].to_list()[0] == -36.0       # a new value needs no reprocessing
+    assert Dataset.open(ds_path).processed().quantities["hv_v"].tolist()[0] == -36.0       # a new value needs no reprocessing
 
 
 def test_processed_names_a_series_the_table_does_not_list_and_refuses_a_column_that_is_a_quantity(tmp_path, raw):
@@ -296,7 +296,7 @@ def test_read_attaches_the_processed_quantities_to_the_pulses_and_processed_alon
     assert not q.traces and q.n_events == 4
     ev = ds.read()
     assert sorted(ev.traces) == [("A", "main"), ("B", "main"), ("Q", "main")]
-    np.testing.assert_array_equal(ak.to_numpy(ev.quantities["A"]["adc_max"]), ev.trace("A").max(axis=1))
+    np.testing.assert_array_equal(ev.quantities["A_adc_max"], ev.trace("A").max(axis=1))
     assert "A" not in ak.fields(ds.read(processed=False).quantities)
     assert "Dataset(" in repr(ds)
 

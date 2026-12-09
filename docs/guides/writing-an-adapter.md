@@ -4,7 +4,7 @@ An **adapter** is the only code that knows a file format. It turns one storage (
 
 ## 1. Which shape
 
-- **Events adapter**: file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and one record of quantities per event. Use it for anything with waveforms. Examples: `idx`, `midas`, `parquet`.
+- **Events adapter**: file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and the quantities in an `RQData` (flat columns, `CA_adc_max`). Use it for anything with waveforms. Examples: `idx`, `midas`, `parquet`.
 - **Table adapter**: file to an `RQData` (`goldpan.data.RQData`, the one structure for RQs: a dict of flat numpy columns, one row per event, the key columns `series`, `dump`, `event` first, then the quantities). Use it for processed values without traces. `goldpan.adapters.rq.attach(events, rq)` joins it to an `Events`, and `rqdata.load` reads any of them with a cache. Example: `rq_root`, the model for a new one: take the detector number from the user, fill a branch the file lacks with NaN instead of failing, and test it by joining it to an `Events` with `attach`.
 
 ## 2. The rules every adapter follows

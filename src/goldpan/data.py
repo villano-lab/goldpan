@@ -10,9 +10,9 @@ An `Events` has
 * a `Detector`: its name, its channels (name, role, the readout unit and input they come through) and its `Readout`
   (the segments of a trace, each with a `PulseConfig`);
 * `traces`: `{(channel, segment): array of shape (n_events, n_samples_of_the_segment)}`, read-only (use `ev.trace(channel)`);
-* `quantities`: an Awkward Array, one record per event. Its first fields identify the event, `series`, `dump` and `event`
-  (event numbers restart in every dump), and `t_trigger` (seconds on the clock named in `meta["clock"]`) may follow; the
-  rest are the quantities (RQs). Flat numbers and variable-length lists are both fields.
+* `quantities`: an `RQData` (flat columns, one entry per event, read-only). The first identify the event, `series`, `dump` and
+  `event` (event numbers restart in every dump), and `t_trigger` (seconds on the clock named in `meta["clock"]`) may follow; the
+  rest are the quantities (RQs), one column each (`A_max`; a variable-length list is an awkward column).
 * `meta`: provenance (source files, program versions, units of the quantities, the clock).
 
 Nothing here opens a file. Build one by hand with `Events.from_arrays` (for a notebook or a test) or get one from an
@@ -60,6 +60,21 @@ class RQData(dict):
     def fields(self) -> list:
         """The column names, key columns first."""
         return list(self)
+
+    def equals(self, other) -> bool:
+        """Same column names in the same order and the same values (NaN equals NaN)."""
+        if list(self) != list(other):
+            return False
+        for name in self:
+            a, b = self[name], other[name]
+            if isinstance(a, ak.Array) or isinstance(b, ak.Array):
+                if ak.to_list(a) != ak.to_list(b):
+                    return False
+                continue
+            a, b = np.asarray(a), np.asarray(b)
+            if a.shape != b.shape or not (np.array_equal(a, b, equal_nan=True) if a.dtype.kind == "f" else np.array_equal(a, b)):
+                return False
+        return True
 
     def take(self, index) -> "RQData":
         """The rows at `index` (positions, a boolean mask or a slice) as a new `RQData` (the file bookkeeping is kept)."""
@@ -114,7 +129,8 @@ class RQData(dict):
             names += [k for k in part if k not in names]
         out = cls()
         for k in names:
-            out[k] = np.concatenate([part[k] if k in part else np.full(part.n_events, np.nan) for part in parts])
+            pieces = [part[k] if k in part else np.full(part.n_events, np.nan) for part in parts]
+            out[k] = (ak.concatenate(pieces) if any(isinstance(x, ak.Array) for x in pieces) else np.concatenate(pieces))
         return out
 
     @classmethod
@@ -130,6 +146,51 @@ class RQData(dict):
     def to_awkward(self) -> ak.Array:
         """The same rows as an awkward table of flat fields."""
         return ak.Array({k: v for k, v in self.items()})
+
+
+class _ReadOnly(RQData):
+    """The `RQData` of an `Events`: columns cannot be added, replaced or removed (use `Events.with_quantities`)."""
+
+    def _refuse(self, *args, **kwargs):
+        raise TypeError("the quantities of an Events are read-only; use Events.with_quantities")
+
+    __setitem__ = __delitem__ = pop = popitem = update = setdefault = clear = _refuse
+
+    def take(self, index) -> RQData:
+        return RQData(self).take(index)
+
+
+def _freeze(columns: dict) -> "_ReadOnly":
+    """A read-only `RQData` of `columns` (numpy arrays made non-writeable views)."""
+    out = _ReadOnly.__new__(_ReadOnly)
+    for k, v in columns.items():
+        if isinstance(v, np.ndarray):
+            v = v.view()
+            v.flags.writeable = False
+        dict.__setitem__(out, k, v)
+    return out
+
+
+def _flat(name, values):
+    """`[(column name, values)]`: a record (a dict, or an awkward array of records) `A: {max}` becomes `A_max`; anything else keeps its name."""
+    if isinstance(values, Mapping):
+        return [pair for k, v in values.items() for pair in _flat(f"{name}_{k}", v)]
+    if isinstance(values, ak.Array) and ak.fields(values):
+        return [pair for k in ak.fields(values) for pair in _flat(f"{name}_{k}", values[k])]
+    if isinstance(values, ak.Array):
+        return [(name, _column(values))]
+    try:
+        array = np.asarray(values)
+    except ValueError:                                    # lists of different lengths: a ragged column
+        return [(name, ak.Array(values))]
+    return [(name, ak.Array(values) if array.dtype.kind == "O" else array)]
+
+
+def _as_quantities(source) -> dict:
+    """Flat columns from an `RQData`, a mapping of columns (records allowed) or an awkward table of records."""
+    if isinstance(source, ak.Array):
+        source = {f: source[f] for f in ak.fields(source)}
+    return dict(pair for name, values in source.items() for pair in _flat(name, values))
 
 
 def _column(values, str_ok=False):
@@ -279,19 +340,21 @@ class Events:
     traces: Mapping[tuple, np.ndarray]
     """``{(channel, segment): (n_events, n_samples)}``, read-only views."""
 
-    quantities: ak.Array
-    """One record per event: the key fields, the optional `t_trigger`, then the quantities."""
+    quantities: RQData
+    """The key columns, the optional `t_trigger`, then one flat column per quantity (`A_max`); read-only (`with_quantities` adds columns)."""
 
     meta: Mapping[str, Any] = field(default_factory=dict)
     """Provenance and units; a read-only copy."""
 
     def __post_init__(self):
-        q = self.quantities if isinstance(self.quantities, ak.Array) else ak.Array(self.quantities)
-        fields = ak.fields(q)
-        missing = [k for k in KEY_COLUMNS if k not in fields]
+        q = _freeze(_as_quantities(self.quantities))
+        missing = [k for k in KEY_COLUMNS if k not in q]
         if missing:
             raise ValueError(f"quantities must have the key fields {list(KEY_COLUMNS)}; missing {missing}")
-        n = len(q)
+        n = q.n_events
+        wrong = {k: len(v) for k, v in q.items() if len(v) != n}
+        if wrong:
+            raise ValueError(f"quantities must have one entry per event ({n}); got {wrong}")
         views = {}
         for key, arr in dict(self.traces).items():
             if not (isinstance(key, tuple) and len(key) == 2):
@@ -330,18 +393,18 @@ class Events:
             if name in KEY_COLUMNS:
                 raise ValueError(f"{name!r} is a key field and is given by its own argument")
             columns[name] = values
-        return cls(detector, {(c, MAIN): a for c, a in arrays.items()}, ak.Array(columns), dict(meta or {}))
+        return cls(detector, {(c, MAIN): a for c, a in arrays.items()}, columns, dict(meta or {}))
 
     @property
     def n_events(self) -> int:
-        return len(self.quantities)
+        return self.quantities.n_events
 
     def __len__(self) -> int:
         return self.n_events
 
     def __repr__(self) -> str:
         return (f"Events(detector={self.detector.name!r}, n_events={self.n_events}, "
-                f"traces={sorted(self.traces)}, quantities={ak.fields(self.quantities)})")
+                f"traces={sorted(self.traces)}, quantities={list(self.quantities)})")
 
     def trace(self, channel: str, segment: str = MAIN) -> np.ndarray:
         """The read-only array `(n_events, n_samples)` of a channel's segment."""
@@ -360,18 +423,19 @@ class Events:
         if where.dtype == bool and where.shape != (self.n_events,):
             raise ValueError(f"a mask must have shape ({self.n_events},), got {where.shape}")
         idx = np.flatnonzero(where) if where.dtype == bool else where
-        return Events(self.detector, {k: a[idx] for k, a in self.traces.items()}, self.quantities[idx], dict(self.meta))
+        return Events(self.detector, {k: a[idx] for k, a in self.traces.items()}, self.quantities.take(idx), dict(self.meta))
 
     def with_quantities(self, **columns) -> "Events":
-        """A new `Events` with columns added or replaced; each value has one entry per event. Key fields cannot be replaced."""
-        q = self.quantities
+        """A new `Events` with columns added or replaced; each value has one entry per event. A record (a dict or an awkward record
+        array) `A: {max}` is added as the column `A_max`. Key columns cannot be replaced."""
+        q = dict(self.quantities)
         for name, values in columns.items():
             if name in KEY_COLUMNS:
                 raise ValueError(f"{name!r} identifies the events and cannot be replaced")
-            values = ak.Array(values) if not isinstance(values, ak.Array) else values
-            if len(values) != self.n_events:
-                raise ValueError(f"column {name!r} has {len(values)} entries for {self.n_events} events")
-            q = ak.with_field(q, values, name)
+            for key, column in _flat(name, values):
+                if len(column) != self.n_events:
+                    raise ValueError(f"column {key!r} has {len(column)} entries for {self.n_events} events")
+                q[key] = column
         return Events(self.detector, dict(self.traces), q, dict(self.meta))
 
     @staticmethod
@@ -385,7 +449,7 @@ class Events:
                 raise ValueError("cannot concatenate events of different detectors or readouts")
             if sorted(other.traces) != sorted(first.traces):
                 raise ValueError("cannot concatenate events with different traces")
-            if sorted(ak.fields(other.quantities)) != sorted(ak.fields(first.quantities)):
+            if sorted(other.quantities) != sorted(first.quantities):
                 raise ValueError("cannot concatenate events with different quantities")
         traces = {k: np.concatenate([e.traces[k] for e in events], axis=0) for k in first.traces}
-        return Events(first.detector, traces, ak.concatenate([e.quantities for e in events]), dict(first.meta))
+        return Events(first.detector, traces, RQData.concatenate(*[e.quantities for e in events]), dict(first.meta))

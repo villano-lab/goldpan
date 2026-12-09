@@ -69,7 +69,7 @@ every cross-format check has data to read. Nothing in it is detector data. `test
 **Algorithms from the collaboration library.** `goldpan.rq_cuts` selects clean random triggers and calibration lines from already-processed RQs
 (`log_ratios`, `pileup_randoms`, `loose_randoms`, `tight_randoms`, `calibration_line`): the thresholds and windows are analysis results and are
 always passed in, never defaults. `goldpan.algorithms` has the trace filters (`lowpass`, zero-phase Butterworth, numpy only; `downsample`) and per-trace
-quantities (`pulse_max`, `max_time`, `integral`, `rise_time`), and `compute` adds them to an `Events` as one record per channel. Both are ports of
+quantities (`pulse_max`, `max_time`, `integral`, `rise_time`), and `compute` adds them to an `Events` as one column per channel and quantity (`A_max`). Both are ports of
 `scdms-analysis-tools`, with the readout taken from a `config` instead of being fixed to Z7.
 
 **The readout is never assumed.** In the package, every function that needs the pretrigger window, the glitch samples

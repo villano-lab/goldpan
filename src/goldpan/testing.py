@@ -25,8 +25,8 @@ def _same(a: Events, b: Events, what: str) -> None:
     assert sorted(a.traces) == sorted(b.traces), f"{what}: the traces differ: {sorted(a.traces)} against {sorted(b.traces)}"
     for key in a.traces:
         assert np.array_equal(a.traces[key], b.traces[key]), f"{what}: traces[{key}] differ"
-    assert ak.fields(a.quantities) == ak.fields(b.quantities), f"{what}: the quantity fields differ"
-    assert a.quantities.to_list() == b.quantities.to_list(), f"{what}: the quantities differ"
+    assert list(a.quantities) == list(b.quantities), f"{what}: the quantity columns differ"
+    assert a.quantities.equals(b.quantities), f"{what}: the quantities differ"
 
 
 @status(DONE)
@@ -38,7 +38,7 @@ def check_adapter(module, sample_path, **read_kwargs) -> list:
     assert ev.n_events > 0, "the sample has no events"
     passed.append("read() returns Events")
 
-    assert all(k in ak.fields(ev.quantities) for k in KEY_COLUMNS), "the key fields are missing"
+    assert all(k in ev.quantities for k in KEY_COLUMNS), "the key fields are missing"
     assert ev.traces, "no traces were read"
     assert all(not a.flags.writeable for a in ev.traces.values()), "the traces must be read-only"
     for (channel, segment), a in ev.traces.items():

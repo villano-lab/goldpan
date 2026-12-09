@@ -96,7 +96,7 @@ def test_read_rq_gives_flat_names_and_reads_only_what_is_asked(output):
     assert not any(k.startswith("traces") for k in t)
     everything = parquet.read_rq(output / "F0001" / "TOY" / "S1_F0001.parquet")
     assert set(everything) == {"series", "dump", "event", "A_adc_max", "A_std", "B_adc_max"}
-    np.testing.assert_allclose(everything["A_adc_max"], ak.to_numpy(parquet.read(output / "F0001").quantities["A"]["adc_max"]))
+    np.testing.assert_allclose(everything["A_adc_max"], parquet.read(output / "F0001").quantities["A_adc_max"])
 
 
 def test_read_rq_of_a_dataset_folder_and_a_list_of_files_concatenates(output):
@@ -173,7 +173,7 @@ def test_processed_still_works_but_is_deprecated(tmp_path):
         ds.processed()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert ds.read().quantities["A"]["adc_max"] is not None              # read() itself does not warn
+        assert ds.read().quantities["A_adc_max"] is not None              # read() itself does not warn
 
 
 def test_an_unfinished_run_is_warned_about_by_load_of_a_definition(tmp_path):
@@ -202,3 +202,98 @@ def test_read_rq_of_files_with_different_columns_fills_nan(tmp_path):
     both = parquet.read_rq(files[0], ["A_adc_max", "A_std", "B_adc_max"])
     assert t.n_events == 5 and np.isnan(t["A_std"][3:]).all() and np.isnan(t["B_adc_max"][3:]).all()
     assert not np.isnan(both["A_std"]).any()
+
+
+# ---- Events.quantities is an RQData (flat, read-only); Parquet format 2
+
+def test_events_quantities_are_flat_read_only_rqdata_and_records_are_flattened():
+    ev = pulses(n=3)
+    out = ev.with_quantities(A=ak.zip({"max": [1.0, 2.0, 3.0]}, depth_limit=1), B={"std": [4, 5, 6]}, times=[[1], [], [2, 3]])
+    assert isinstance(out.quantities, RQData)
+    assert out.quantities["A_max"].tolist() == [1.0, 2.0, 3.0] and out.quantities["B_std"].tolist() == [4, 5, 6]
+    assert ak.to_list(out.quantities["times"]) == [[1], [], [2, 3]]
+    with pytest.raises(TypeError, match="read-only"):
+        out.quantities["A_max"] = np.zeros(3)
+    with pytest.raises(ValueError, match="read-only"):
+        out.quantities["A_max"][0] = 9
+    picked = out.select([True, False, True])
+    assert picked.quantities["A_max"].tolist() == [1.0, 3.0] and ak.to_list(picked.quantities["times"]) == [[1], [2, 3]]
+    both = Events.concatenate(out, picked)
+    assert both.quantities.n_events == 5 and ak.to_list(both.quantities["times"])[-1] == [2, 3]
+
+
+def test_quantities_must_have_one_value_per_event():
+    with pytest.raises(ValueError, match="entries for 3 events"):
+        pulses(n=3).with_quantities(A_max=[1.0])
+
+
+def test_the_parquet_file_is_flat_format_2_and_a_format_1_file_still_reads(tmp_path):
+    import pyarrow.parquet as pq
+    parquet.write(with_quantities(pulses(n=4)), tmp_path / "new")
+    file = tmp_path / "new" / "TOY" / "S1_F0001.parquet"
+    assert pq.ParquetFile(file).schema_arrow.metadata[b"goldpan.format_version"] == b"2"
+    assert "A_adc_max" in pq.ParquetFile(file).schema_arrow.names and "A" not in pq.ParquetFile(file).schema_arrow.names
+    back = parquet.read(tmp_path / "new")
+    assert back.quantities.equals(with_quantities(pulses(n=4)).quantities)
+    sample = Path(__file__).parent / "data" / "sample_dataset"
+    old = parquet.read(sample)                                                   # written in format 1: nested per channel
+    assert "A_max" in old.quantities and "A" not in old.quantities
+
+
+# ---- the names of the quantities (dataset format 10)
+
+def test_the_default_and_the_collaboration_names_and_a_step_rename(tmp_path):
+    from goldpan import dataset
+    text = BASE_DEFINITION
+    spec = dataset.load(write_definition(tmp_path, text))
+    step = spec.steps[0]
+    assert spec.names == "{channel}_{quantity}" and spec.column_name(step, "A", "adc_max") == "A_adc_max"
+    style = text.replace('output = "out"', 'output = "out"\nnames = "{channel}{quantity}"') + 'names = { adc_max = "max" }\nsuffix = "_lp"\n'
+    other = dataset.load(write_definition(tmp_path, style, "b.toml"))
+    assert other.column_name(other.steps[0], "PAS1", "adc_max") == "PAS1max_lp"
+    assert dataset.fingerprint(other, other.sources[0]) != dataset.fingerprint(spec, spec.sources[0])
+    again = dataset.dump(other, tmp_path / "c.toml")
+    assert again.names == other.names and again.steps[0].names == {"adc_max": "max"}
+
+
+@pytest.mark.parametrize("change", ['names = "{channel}"', 'names = "{channel}.{quantity}"', 'names = "{channel}{channel}{quantity}"'])
+def test_bad_name_templates_are_refused(tmp_path, change):
+    from goldpan import dataset
+    with pytest.raises(ValueError, match="names must hold"):
+        dataset.load(write_definition(tmp_path, BASE_DEFINITION.replace('output = "out"', 'output = "out"\n' + change)))
+
+
+def test_a_bad_step_rename_is_refused(tmp_path):
+    from goldpan import dataset
+    with pytest.raises(ValueError, match="names must be a table"):
+        dataset.load(write_definition(tmp_path, BASE_DEFINITION + 'names = { adc_max = "a.b" }\n'))
+
+
+BASE_DEFINITION = """
+[dataset]
+name = "toy"
+output = "out"
+
+[[sources]]
+format = "parquet"
+detector = "TOY"
+paths = ["raw"]
+
+[[processing]]
+algorithm = "pulse_max"
+channels = ["A"]
+"""
+
+
+def write_definition(tmp_path, text, name="a.toml"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_events_of_files_with_different_columns_are_filled_with_nan(tmp_path):
+    parquet.write(pulses("S1", n=2).with_quantities(A_max=[1.0, 2.0]), tmp_path / "d")
+    parquet.write(pulses("S2", n=2).with_quantities(A_std=[3.0, 4.0]), tmp_path / "d")
+    q = parquet.read(tmp_path / "d").quantities
+    np.testing.assert_array_equal(q["A_max"], [1.0, 2.0, np.nan, np.nan])
+    np.testing.assert_array_equal(q["A_std"], [np.nan, np.nan, 3.0, 4.0])

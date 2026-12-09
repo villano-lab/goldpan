@@ -24,6 +24,9 @@ A single `.parquet` file is also a valid dataset for the reader.
 * every other column is a quantity (an RQ): a number, a string, a list of numbers (variable length is fine), or a struct of
   these (for example a struct per channel with `std` and `max`).
 
+**Format 2** has one flat column per quantity (`CA_adc_max`). Format 1 nested the quantities of a channel in a struct column
+(`CA: {adc_max}`); it is still read, as `CA_adc_max`.
+
 **File metadata** (Parquet key-value, all strings): `goldpan.format_version` (an integer; a reader refuses a newer one),
 `goldpan.detector` (JSON: `name`, `channels` with `name`, `role`, `unit`, `input`, and `segments` with `name`, `n_samples`,
 `pretrigger_samples`, `glitch_samples`, `sample_period_s`, `start_s`) and `goldpan.meta` (JSON: provenance, units of the
@@ -57,7 +60,7 @@ REVISION = 1
 """Raised by one when a change of this reader changes what it returns for the same file (a fix), so that `goldsluice run` redoes the outputs
 made with the old one (`goldpan.adapters.revision`). Not for a change that leaves the results alone."""
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MANIFEST = "_goldpan.json"
 TRACE_PREFIX = "traces."
 _SAFE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -96,7 +99,7 @@ def _check_names(events: Events) -> None:
     for s in events.detector.readout.segments:
         if "." in s.name:
             raise ValueError(f"segment name {s.name!r} contains a dot")
-    for f in ak.fields(events.quantities):
+    for f in events.quantities:
         if f.startswith(TRACE_PREFIX):
             raise ValueError(f"quantity {f!r} starts with 'traces.', which is reserved for trace columns")
 
@@ -104,7 +107,7 @@ def _check_names(events: Events) -> None:
 # ---- writing ----------------------------------------------------------------------------------------------------
 
 def _table(events: Events, meta_json: str) -> pa.Table:
-    columns = {f: events.quantities[f] for f in ak.fields(events.quantities)}
+    columns = dict(events.quantities)
     for (channel, segment), arr in events.traces.items():
         columns[f"{TRACE_PREFIX}{channel}.{segment}"] = arr
     table = ak.to_arrow_table(ak.Array(columns), extensionarray=False)
@@ -158,6 +161,7 @@ def write(events: Events, path, *, row_group_size: int = 256) -> None:
             manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
             if manifest.get("format_version", 0) > FORMAT_VERSION:
                 raise ValueError(f"{root} has format version {manifest['format_version']}, newer than this goldpan ({FORMAT_VERSION})")
+            manifest["format_version"] = FORMAT_VERSION             # the files added are of the current format
         stream = manifest["streams"].setdefault(name, {"kind": "events", "main_array": True, "detector": detector_json, "files": []})
         if stream["detector"] != detector_json:
             raise ValueError(f"the stream {name!r} of {root} has a different detector (channels or readout); it cannot be extended")
@@ -167,7 +171,7 @@ def write(events: Events, path, *, row_group_size: int = 256) -> None:
         load_manifest()                                       # refuse a different detector before anything is written
 
     (root / name).mkdir(parents=True, exist_ok=True)
-    series, dump = events.quantities["series"].to_list(), events.quantities["dump"].to_list()
+    series, dump = events.quantities["series"].tolist(), events.quantities["dump"].tolist()
     written = []
     for s, d in sorted(set(zip(series, dump))):
         relative = f"{name}/{_safe_name('series', s)}_{_safe_name('dump', d)}.parquet"
@@ -248,6 +252,16 @@ def _to_events(table: pa.Table, detector: Detector, meta: dict) -> Events:
 
 
 @status(DONE)
+def _same_columns(parts: list) -> list:
+    """The `Events` of several files with the same quantity columns: one that a file has not (a step that runs on some sources only) is
+    NaN for its events."""
+    names = list(dict.fromkeys(name for part in parts for name in part.quantities))
+    return [part if len(part.quantities) == len(names) else
+            Events(part.detector, dict(part.traces),
+                   {k: part.quantities[k] if k in part.quantities else np.full(part.n_events, np.nan) for k in names}, dict(part.meta))
+            for part in parts]
+
+
 def read(path, *, detector: Optional[str] = None, channels=None, events=None) -> Events:
     """Read the stream of one detector of a dataset (or a single file) into one `Events`.
 
@@ -257,8 +271,11 @@ def read(path, *, detector: Optional[str] = None, channels=None, events=None) ->
     files = _files(path, detector)
     for file in files:
         pf, det, meta = _open(file)
-        parts.append(_to_events(pf.read(columns=_columns(pf, det, channels)), det, meta))
-    result = Events.concatenate(*parts)
+        try:
+            parts.append(_to_events(pf.read(columns=_columns(pf, det, channels)), det, meta))
+        finally:
+            pf.close()
+    result = Events.concatenate(*_same_columns(parts))
     result = Events(result.detector, dict(result.traces), result.quantities,
                     {**dict(parts[0].meta), "source_files": [str(f) for f in files]})
     if events is not None:
@@ -312,7 +329,10 @@ def read_rq(path, rqs=None, *, detector: Optional[str] = None) -> RQData:
                 hits = [name] if name in leaves else []
             wanted += [h for h in hits if h not in wanted]
         sources = [leaves[k][0] if leaves[k][1] is None else f"{leaves[k][0]}.{leaves[k][1]}" for k in wanted]
-        table = pf.read(columns=list(dict.fromkeys(sources))).flatten().select(sources).rename_columns(wanted)
+        try:
+            table = pf.read(columns=list(dict.fromkeys(sources))).flatten().select(sources).rename_columns(wanted)
+        finally:
+            pf.close()
         tables.append(table)
         seen += [k for k in wanted if k not in seen]
     joined = pa.concat_tables(tables, promote_options="permissive")          # a column a file lacks is null, so NaN below
@@ -335,5 +355,8 @@ def iter_chunks(path, *, chunk: int = 256, detector: Optional[str] = None, chann
     for file in _files(path, detector):
         pf, det, meta = _open(file)
         meta = {**meta, "source_file": str(file)}
-        for batch in pf.iter_batches(batch_size=chunk, columns=_columns(pf, det, channels)):
-            yield _to_events(pa.Table.from_batches([batch]), det, meta)
+        try:
+            for batch in pf.iter_batches(batch_size=chunk, columns=_columns(pf, det, channels)):
+                yield _to_events(pa.Table.from_batches([batch]), det, meta)
+        finally:
+            pf.close()

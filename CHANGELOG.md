@@ -19,6 +19,9 @@ goldpan was the folder `python/` of [NSDF-Data](https://github.com/villano-lab/N
 
 ### Changed
 
+- **`Events.quantities` is an `RQData`** (flat columns, read-only), the one structure for RQs: `quantities["CA_adc_max"]`, not `quantities["CA"]["adc_max"]`. `with_quantities` still accepts a record per channel and flattens it to those names. Code that used Awkward methods on the quantities (`.to_list()`, `ak.fields`) uses numpy (`.tolist()`, `list(quantities)`).
+- **Parquet file format 2:** one flat column per quantity (it was one nested column per channel). Format 1 files are still read, as `<channel>_<quantity>`; goldpan 0.3 cannot read format 2.
+
 - **`Dataset.processed()` is deprecated** (it warns): use `rqdata.load(series, rqs, definition=path)`, which gives an `RQData` and adds the run metadata. It will be removed in a later release. `Dataset.read()` is unchanged.
 - **`rq_root.read` and `iter_chunks` return an `RQData`**, not an Awkward table: `table["CAmax"]` is a numpy array (`.tolist()`, not `.to_list()`), `table.n_events` is the number of events, `table.take(slice(0, 5))` selects rows.
 

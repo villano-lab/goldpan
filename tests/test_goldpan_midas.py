@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import synthetic_series as ss
+from goldpan.data import RQData
 from goldpan.adapters import midas
 from goldpan.config import PulseConfig
 from goldpan.testing import check_adapter
@@ -48,10 +49,10 @@ def test_read_gives_the_traces_and_the_event_quantities(path, dump):
         assert ev.trace(name).dtype == np.uint16 and ev.trace(name).shape == (14, 4096)
         np.testing.assert_array_equal(ev.trace(name), dump.traces[:, 0, inp, :])
     q = ev.quantities
-    assert q["series"].to_list() == ["07221203_2025"] * 14 and q["dump"].to_list() == ["F0001"] * 14
-    assert q["event"].to_list() == list(dump.event) and q["trigger_id"].to_list() == list(range(1, 15))
-    assert q["trigger_type"].to_list() == [ss.TRIGGER_TYPES[t] for t in dump.trigger_type]
-    assert q["global_timestamp"].to_list() == list(dump.timestamp)
+    assert q["series"].tolist() == ["07221203_2025"] * 14 and q["dump"].tolist() == ["F0001"] * 14
+    assert q["event"].tolist() == list(dump.event) and q["trigger_id"].tolist() == list(range(1, 15))
+    assert q["trigger_type"].tolist() == [ss.TRIGGER_TYPES[t] for t in dump.trigger_type]
+    assert q["global_timestamp"].tolist() == list(dump.timestamp)
     assert ev.detector.readout.config() == ss.CONFIG and ev.detector.channel("Side2pF").input == "1"
 
 
@@ -64,9 +65,9 @@ def test_meta_has_the_run_the_completeness_and_what_was_skipped(path):
 
 def test_other_dumps_take_series_and_dump_from_the_file_name(folder):
     ev = midas.read(folder / "07221203_2025_F0002.mid.gz", **KW)
-    assert set(ev.quantities["dump"].to_list()) == {"F0002"} and len(ev) == 10
+    assert set(ev.quantities["dump"].tolist()) == {"F0002"} and len(ev) == 10
     other = midas.read(folder / "07221203_2025_F0002.mid.gz", series="X", dump="D", **KW)
-    assert other.quantities["series"].to_list()[0] == "X" and other.quantities["dump"].to_list()[0] == "D"
+    assert other.quantities["series"].tolist()[0] == "X" and other.quantities["dump"].tolist()[0] == "D"
 
 
 def test_max_events_stops_early_and_says_the_file_is_not_complete(path):
@@ -79,12 +80,12 @@ def test_plain_gzip_and_lz4_files_are_the_same_events(tmp_path, path):
     (tmp_path / "07221203_2025_F0001.mid").write_bytes(raw)
     a = midas.read(tmp_path / "07221203_2025_F0001.mid", **KW)
     b = midas.read(path, **KW)
-    assert a.quantities.to_list() == b.quantities.to_list() and np.array_equal(a.trace("Side2pC"), b.trace("Side2pC"))
+    assert a.quantities.equals(b.quantities) and np.array_equal(a.trace("Side2pC"), b.trace("Side2pC"))
     lz4 = pytest.importorskip("lz4.frame")
     (tmp_path / "x" / "07221203_2025_F0001.mid.lz4").parent.mkdir()
     (tmp_path / "x" / "07221203_2025_F0001.mid.lz4").write_bytes(lz4.compress(raw))
     c = midas.read(tmp_path / "x" / "07221203_2025_F0001.mid.lz4", **KW)
-    assert c.quantities.to_list() == b.quantities.to_list() and np.array_equal(c.trace("Side2pE"), b.trace("Side2pE"))
+    assert c.quantities.equals(b.quantities) and np.array_equal(c.trace("Side2pE"), b.trace("Side2pE"))
 
 
 def test_a_file_that_stops_in_the_middle_gives_the_events_before_it(tmp_path, path):
@@ -125,7 +126,7 @@ def _renamed(path, name):
 def test_iter_chunks_joins_to_read_and_passes_the_conformance_test(path):
     chunks = list(midas.iter_chunks(path, chunk=5, **KW))
     assert [len(c) for c in chunks] == [5, 5, 4]
-    assert ak.concatenate([c.quantities for c in chunks]).to_list() == midas.read(path, **KW).quantities.to_list()
+    assert RQData.concatenate(*[c.quantities for c in chunks]).equals(midas.read(path, **KW).quantities)
     assert chunks[0].meta["run"]["run_number"] == ss.RUN_NUMBER
     assert check_adapter(midas, path, **KW) == ["read() returns Events", "the invariants of Events hold",
                                                 "iter_chunks joined equals read"]

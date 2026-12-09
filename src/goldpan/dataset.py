@@ -62,11 +62,14 @@ still be written once: two steps giving the same name is an error. Steps run in 
     [processing.params]
     ...
 
+**Names.** The quantity of a channel is the column `<channel>_<quantity>` (`CA_adc_max`). `[dataset] names` changes the pattern
+(`names = "{channel}{quantity}"` for `CAmax` as the collaboration writes it) and a step's `names` renames its quantities
+(`names = { adc_max = "max" }`); a `suffix` comes after.
+
 **Different steps for different sources.** Every step runs on every source unless it has `sources`, a list of source names. Use it when the
 detectors need different processing; a step on `role:phonon` already adapts to each detector's own channels, so name sources only when the steps differ.
 A step that reads a filter (`input`) must run on a subset of the sources the filter runs on, and every source needs at least one step. A source's output is
-redone only when the steps that run on it change. Read back together, the sources show their different quantities as records of different
-fields (an awkward union), so pick one source's rows by `series` before you use its fields::
+redone only when the steps that run on it change. Read back together, a column that a source's steps do not give is NaN for that source's events::
 
     [[sources]]
     name = "nai"
@@ -109,7 +112,7 @@ A detector name that is not in any registry is only a label, as before. `Dataset
     ds = Dataset.open("r76.dataset.toml")
     ev = ds.read()                          # the pulses, with the processed quantities attached (one Events)
     q = rqdata.load("S1", ["Side2pA_adc_max"], definition="r76.dataset.toml")   # only the processed quantities (an RQData): small and fast
-    ev.quantities["Side2pA"]["current_max"]
+    ev.quantities["Side2pA_current_max"]
 
 With `output_format = "root"` the quantities are written as ROOT files in the default RQ layout (`rq/events`
 and `rq/det<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2pA_adc_max`); `root_detector` is that `N`. Read them with
@@ -131,7 +134,7 @@ and `rq/det<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2p
     algorithm = "peak"
     channels = "C*"
 
-The processed quantities are stored one record per channel (`quantities["Side2pA"]["adc_max"]`), keyed by `series`, `dump`,
+The processed quantities are one column per channel and quantity (`quantities["Side2pA_adc_max"]`), keyed by `series`, `dump`,
 `event`. `python -m goldsluice run <file>` produces them; reading them before that raises an error that says so.
 """
 import glob as _glob
@@ -154,18 +157,19 @@ from .adapters import _adapter
 from .adapters import parquet as _parquet
 from .adapters import rq as _rq
 from .config import PulseConfig
-from .data import Events
+from .data import Events, RQData
 from ._toml import _key, _value
 from .status import DONE, status
 
-FORMAT_VERSION = 9
+FORMAT_VERSION = 10
 """The version of the dataset definition file; a reader refuses a newer one. 2: `output_format` and `root_detector`. 3: `registry`
 (and a detector named in a registry supplies readout, `[sources.read]` defaults and `root_detector`). 4: a relative `output` goes
 under `$GOLDSLUICE_OUTPUT` when that is set. 5: `metadata`, a reference (a CSV file) to run metadata per series, joined to the events when they are read.
 6: steps may have a `name`, an `input` (the `name` of an earlier step whose result they read) and a `suffix` for their quantities.
 7: a step may have `sources`, the names of the sources it applies to (without it a step applies to all of them).
 8: `registry` is one folder (a string, or a list of one): several are refused, as there is one registry per analysis.
-9: `[dataset] root_layout` (the names inside the ROOT files) and a `[groups]` table (a step's `channels` may be a group)."""
+9: `[dataset] root_layout` (the names inside the ROOT files) and a `[groups]` table (a step's `channels` may be a group).
+10: `[dataset] names` (the names of the quantities) and a step's `names` (renaming its quantities)."""
 
 STATUS_FILE = "_goldsluice_status.json"
 """The file in an output folder that says whether the last `goldsluice run` finished (see `output_status`)."""
@@ -174,12 +178,14 @@ ENV_OUTPUT = "GOLDSLUICE_OUTPUT"
 """The environment variable that holds the folder under which a relative `output` of a definition is placed."""
 
 _TOP = {"dataset", "sources", "processing", "groups"}
-_DATASET = {"name", "output", "description", "format_version", "output_format", "root_detector", "registry", "metadata", "root_layout"}
+_DATASET = {"name", "output", "description", "format_version", "output_format", "root_detector", "registry", "metadata", "root_layout", "names"}
 _OUTPUT_FORMATS = ("parquet", "root")
 _SOURCE = {"name", "format", "paths", "glob", "detector", "readout", "read"}
-_STEP = {"algorithm", "channels", "params", "name", "input", "suffix", "sources"}
+_STEP = {"algorithm", "channels", "params", "name", "input", "suffix", "sources", "names"}
 _STEP_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _SUFFIX = re.compile(r"^[A-Za-z0-9_]*$")
+DEFAULT_NAMES = "{channel}_{quantity}"
+"""The default `[dataset] names`: how the quantity of a channel is called in the output (`CA_adc_max`)."""
 _READOUT = {"pretrigger_samples", "glitch_samples", "sample_period_s"}
 
 
@@ -228,6 +234,8 @@ class Step:
     """Appended to the names of the quantities this step writes (`adc_max` becomes `adc_max_lp`), so that the same algorithm can run on the raw trace and on a filtered one."""
     sources: Optional[Tuple[str, ...]] = None
     """The names of the sources this step applies to, or `None` for all of them."""
+    names: Mapping[str, str] = field(default_factory=dict)
+    """New names for quantities of this step (`{"adc_max": "max"}`); `suffix` is appended after."""
 
     def applies_to(self, source_name: str) -> bool:
         """Does this step run on the raw files of the source called `source_name`? (Always, unless the step names its `sources`.)"""
@@ -292,6 +300,12 @@ class DatasetSpec:
     """The names inside the ROOT output files (a `goldpan.adapters.rq_root.Layout`), or `None` for the defaults; only with `output_format = "root"`."""
     groups: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     """The `[groups]` of the definition: a name ending in `*` -> channel names. A step's `channels` may name one."""
+    names: str = DEFAULT_NAMES
+    """The template of a quantity's name in the output; `{channel}` and `{quantity}` are replaced."""
+
+    def column_name(self, step: Step, channel: str, quantity: str) -> str:
+        """The name in the output of `quantity` (as the algorithm calls it) of `channel`, written by `step`."""
+        return self.names.format(channel=channel, quantity=step.names.get(quantity, quantity) + step.suffix)
 
     def run_metadata(self):
         """The run metadata as a table (``{column: array}``, see `goldpan.runmeta.read_table`), or `None` if the definition names none.
@@ -450,6 +464,11 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
             warnings.warn(f"{path}: root_detector = {root_detector} is not the number the registry gives the detector "
                           f"({sorted(numbers)}); the one written here is used", stacklevel=2)
 
+    template = d.get("names", DEFAULT_NAMES)
+    if not (isinstance(template, str) and template.count("{channel}") == 1 and template.count("{quantity}") == 1
+            and _SUFFIX.match(template.replace("{channel}", "").replace("{quantity}", ""))):
+        raise ValueError(f"{path}: [dataset] names must hold {{channel}} and {{quantity}} once each, with otherwise only letters, "
+                         f"digits and underscores, not {template!r}")
     steps = []
     for i, st in enumerate(raw.get("processing", [])):
         where = f"{path}: processing[{i}]"
@@ -474,6 +493,9 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
             raise ValueError(f"{where}: input {source!r} is not the name of an earlier step (steps run in order; an input is a step above this one)")
         if not (isinstance(suffix, str) and _SUFFIX.match(suffix)):
             raise ValueError(f"{where}: suffix must be letters, digits and underscores, not {suffix!r}")
+        renames = st.get("names", {})
+        if not (isinstance(renames, Mapping) and all(isinstance(v, str) and v and _SUFFIX.match(v) for v in renames.values())):
+            raise ValueError(f"{where}: names must be a table of quantity = \"new name\" (letters, digits and underscores), not {renames!r}")
         only = st.get("sources")
         if only is not None:
             names = [s.name for s in sources]
@@ -490,8 +512,8 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
             mine, theirs = set(only or [s.name for s in sources]), set(producer.sources or [s.name for s in sources])
             if not mine <= theirs:
                 raise ValueError(f"{where}: runs on the sources {sorted(mine)} but the step {source!r} that it reads runs only on {sorted(theirs)}")
-        steps.append(Step(st["algorithm"], channels, dict(st.get("params", {})), name, source, suffix, only))
-    return DatasetSpec(d["name"], output, tuple(sources), tuple(steps), path, raw, output_format, root_detector, reg, metadata, root_layout, groups)
+        steps.append(Step(st["algorithm"], channels, dict(st.get("params", {})), name, source, suffix, only, dict(renames)))
+    return DatasetSpec(d["name"], output, tuple(sources), tuple(steps), path, raw, output_format, root_detector, reg, metadata, root_layout, groups, template)
 
 
 _toml_key, _toml_value = _key, _value                                      # the writers of values live in `_toml`
@@ -557,6 +579,8 @@ def step_record(step: Step) -> dict:
         out["suffix"] = step.suffix
     if step.sources is not None:
         out["sources"] = sorted(step.sources)
+    if step.names:
+        out["names"] = dict(step.names)
     return out
 
 
@@ -574,6 +598,8 @@ def fingerprint(spec: DatasetSpec, source: Source) -> str:
             payload["output"]["root_layout"] = asdict(spec.root_layout)
     if spec.groups:                                        # a step's group changes which channels it runs on
         payload["groups"] = {k: list(v) for k, v in spec.groups.items()}
+    if spec.names != DEFAULT_NAMES:                        # the names are part of the output
+        payload["names"] = spec.names
     blob = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -655,10 +681,10 @@ class Dataset:
         if table is None:
             return events
         try:
-            columns = _runmeta.per_event(events.quantities["series"].to_list(), table)
+            columns = _runmeta.per_event(events.quantities["series"].tolist(), table)
         except KeyError as e:
             raise KeyError(f"{e.args[0]} (run metadata {self.spec.metadata})") from None
-        clash = sorted(set(columns) & set(events.quantities.fields))
+        clash = sorted(set(columns) & set(events.quantities))
         if clash:
             raise ValueError(f"{self.spec.path}: the run metadata column(s) {clash} have the name of a column of the processed data; rename them in the table")
         return events.with_quantities(**columns)
@@ -674,10 +700,10 @@ class Dataset:
         for path in src.files():
             for ev in read_raw(src, path):
                 if table is not None:
-                    have = set(ak.fields(ev.quantities))                  # what the adapter already gives (trigger_type, ...) is not attached again
-                    extra = [f for f in ak.fields(table.quantities) if f in _rq.KEY_COLUMNS or f not in have]
+                    have = set(ev.quantities)                             # what the adapter already gives (trigger_type, ...) is not attached again
+                    extra = RQData({f: v for f, v in table.quantities.items() if f in _rq.KEY_COLUMNS or f not in have})
                     try:
-                        ev = _rq.attach(ev, table.quantities[extra])
+                        ev = _rq.attach(ev, extra)
                     except ValueError as e:
                         raise ValueError(f"{path}: {e}; has the batch run covered this file? "
                                          f"`python -m goldsluice run {self.spec.path}`") from None

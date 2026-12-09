@@ -52,4 +52,4 @@ def write(events: Events, path) -> None:
     config = events.detector.readout.config()
     arrays = {n: events.trace(n) for n in events.detector.channel_names()}
     with open(path, "wb") as f:                      # a file object: np.savez would add ".npz" to a path
-        np.savez(f, event=np.asarray(events.quantities["event"].to_list()), period_s=config.sample_period_s, **arrays)
+        np.savez(f, event=np.asarray(events.quantities["event"]), period_s=config.sample_period_s, **arrays)

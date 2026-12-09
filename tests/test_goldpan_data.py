@@ -95,8 +95,8 @@ def test_from_arrays_builds_key_columns_and_read_only_traces():
     ev = events(4)
     assert len(ev) == ev.n_events == 4
     assert ak.fields(ev.quantities)[:3] == list(KEY_COLUMNS)
-    assert ev.quantities["series"].to_list() == ["07221203_2025"] * 4
-    assert ev.quantities["event"].to_list() == [0, 1, 2, 3]
+    assert ev.quantities["series"].tolist() == ["07221203_2025"] * 4
+    assert ev.quantities["event"].tolist() == [0, 1, 2, 3]
     assert not ev.trace("A").flags.writeable
     with pytest.raises(ValueError):
         ev.trace("A")[0, 0] = 1.0
@@ -151,11 +151,11 @@ def test_select_by_mask_and_by_positions_keeps_everything_aligned():
     mask = np.array([True, False, True, False, False, True])
     sub = ev.select(mask)
     assert len(sub) == 3
-    assert sub.quantities["event"].to_list() == [0, 2, 5]
-    assert sub.quantities["amp"].to_list() == [0.0, 2.0, 5.0]
+    assert sub.quantities["event"].tolist() == [0, 2, 5]
+    assert sub.quantities["amp"].tolist() == [0.0, 2.0, 5.0]
     np.testing.assert_array_equal(sub.trace("A"), ev.trace("A")[[0, 2, 5]])
     by_position = ev.select([5, 1])
-    assert by_position.quantities["event"].to_list() == [5, 1]
+    assert by_position.quantities["event"].tolist() == [5, 1]
     assert len(ev) == 6                                  # the original is untouched
     with pytest.raises(ValueError, match="mask"):
         ev.select(np.array([True, False]))
@@ -164,9 +164,9 @@ def test_select_by_mask_and_by_positions_keeps_everything_aligned():
 def test_with_quantities_adds_replaces_and_never_touches_the_keys():
     ev = events(4, quantities={"amp": np.arange(4.0)})
     ev2 = ev.with_quantities(amp=np.ones(4), width=np.arange(4) * 2)
-    assert ev2.quantities["amp"].to_list() == [1.0] * 4
-    assert ev2.quantities["width"].to_list() == [0, 2, 4, 6]
-    assert ev.quantities["amp"].to_list() == [0.0, 1.0, 2.0, 3.0]    # the original is untouched
+    assert ev2.quantities["amp"].tolist() == [1.0] * 4
+    assert ev2.quantities["width"].tolist() == [0, 2, 4, 6]
+    assert ev.quantities["amp"].tolist() == [0.0, 1.0, 2.0, 3.0]    # the original is untouched
     with pytest.raises(ValueError, match="identifies"):
         ev.with_quantities(event=np.arange(4))
     with pytest.raises(ValueError, match="entries"):
@@ -175,17 +175,17 @@ def test_with_quantities_adds_replaces_and_never_touches_the_keys():
 
 def test_a_quantity_can_be_a_variable_length_list_per_event():
     ev = events(3).with_quantities(pulse_times=[[1.0, 2.0], [], [3.0]])
-    assert ev.quantities["pulse_times"].to_list() == [[1.0, 2.0], [], [3.0]]
-    assert ak.num(ev.quantities["pulse_times"]).to_list() == [2, 0, 1]
-    assert len(ev.select([2, 0]).quantities["pulse_times"].to_list()) == 2
+    assert ev.quantities["pulse_times"].tolist() == [[1.0, 2.0], [], [3.0]]
+    assert ak.num(ev.quantities["pulse_times"]).tolist() == [2, 0, 1]
+    assert len(ev.select([2, 0]).quantities["pulse_times"].tolist()) == 2
 
 
 def test_concatenate_joins_events_of_one_detector():
     a, b = events(3, quantities={"amp": [1.0, 2.0, 3.0]}), events(2, quantities={"amp": [4.0, 5.0]}, event=[10, 11])
     c = Events.concatenate(a, b)
     assert len(c) == 5
-    assert c.quantities["event"].to_list() == [0, 1, 2, 10, 11]
-    assert c.quantities["amp"].to_list() == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert c.quantities["event"].tolist() == [0, 1, 2, 10, 11]
+    assert c.quantities["amp"].tolist() == [1.0, 2.0, 3.0, 4.0, 5.0]
     np.testing.assert_array_equal(c.trace("B")[3:], b.trace("B"))
 
 
@@ -205,7 +205,7 @@ def test_concatenate_refuses_different_detectors_traces_or_quantities():
 
 def test_a_time_column_and_the_detector_time_axis():
     ev = events(3, quantities={"t_trigger": [10.0, 10.5, 11.0]}, meta={"clock": "daq"})
-    assert ev.quantities["t_trigger"].to_list() == [10.0, 10.5, 11.0]
+    assert ev.quantities["t_trigger"].tolist() == [10.0, 10.5, 11.0]
     assert ev.meta["clock"] == "daq"
     assert ev.time_axis()[0] == pytest.approx(-1000 * 0.8e-6)
 
