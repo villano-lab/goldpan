@@ -113,7 +113,23 @@ A detector name that is not in any registry is only a label, as before. `Dataset
 
 With `output_format = "root"` the quantities are written as ROOT files in the default RQ layout (`rq/events`
 and `rq/det<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2pA_adc_max`); `root_detector` is that `N`. Read them with
-`goldpan.adapters.rq_root.read`: `Dataset.processed()` reads the Parquet output only.
+`goldpan.adapters.rq_root.read`: `Dataset.processed()` reads the Parquet output only. To name the tree and the keys differently, give
+`root_layout` (the same names as `[rq.layout]` of an analysis; the keys you leave out keep the defaults), and read with the same layout::
+
+    [dataset]
+    output_format = "root"
+    root_detector = 1
+    root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}" }
+
+**Groups.** A top-level `[groups]` table gives shorthands for lists of channels, as in the `analysis.toml` of an analysis (a name ending in
+`*`), and a step may use one as its `channels`; nothing is built in::
+
+    [groups]
+    "C*" = ["CA", "CB", "CC"]
+
+    [[processing]]
+    algorithm = "peak"
+    channels = "C*"
 
 The processed quantities are stored one record per channel (`quantities["Side2pA"]["adc_max"]`), keyed by `series`, `dump`,
 `event`. `python -m goldsluice run <file>` produces them; reading them before that raises an error that says so.
@@ -126,7 +142,7 @@ import os
 import re
 import tomllib
 import warnings
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Tuple
 
@@ -142,13 +158,14 @@ from .data import Events
 from ._toml import _key, _value
 from .status import DONE, status
 
-FORMAT_VERSION = 8
+FORMAT_VERSION = 9
 """The version of the dataset definition file; a reader refuses a newer one. 2: `output_format` and `root_detector`. 3: `registry`
 (and a detector named in a registry supplies readout, `[sources.read]` defaults and `root_detector`). 4: a relative `output` goes
 under `$GOLDSLUICE_OUTPUT` when that is set. 5: `metadata`, a reference (a CSV file) to run metadata per series, joined to the events when they are read.
 6: steps may have a `name`, an `input` (the `name` of an earlier step whose result they read) and a `suffix` for their quantities.
 7: a step may have `sources`, the names of the sources it applies to (without it a step applies to all of them).
-8: `registry` is one folder (a string, or a list of one): several are refused, as there is one registry per analysis."""
+8: `registry` is one folder (a string, or a list of one): several are refused, as there is one registry per analysis.
+9: `[dataset] root_layout` (the names inside the ROOT files) and a `[groups]` table (a step's `channels` may be a group)."""
 
 STATUS_FILE = "_goldsluice_status.json"
 """The file in an output folder that says whether the last `goldsluice run` finished (see `output_status`)."""
@@ -156,8 +173,8 @@ STATUS_FILE = "_goldsluice_status.json"
 ENV_OUTPUT = "GOLDSLUICE_OUTPUT"
 """The environment variable that holds the folder under which a relative `output` of a definition is placed."""
 
-_TOP = {"dataset", "sources", "processing"}
-_DATASET = {"name", "output", "description", "format_version", "output_format", "root_detector", "registry", "metadata"}
+_TOP = {"dataset", "sources", "processing", "groups"}
+_DATASET = {"name", "output", "description", "format_version", "output_format", "root_detector", "registry", "metadata", "root_layout"}
 _OUTPUT_FORMATS = ("parquet", "root")
 _SOURCE = {"name", "format", "paths", "glob", "detector", "readout", "read"}
 _STEP = {"algorithm", "channels", "params", "name", "input", "suffix", "sources"}
@@ -201,7 +218,7 @@ class Source:
 class Step:
     algorithm: str
     channels: Any
-    """``"all"``, ``"role:<role>"`` or a tuple of channel names."""
+    """``"all"``, ``"role:<role>"``, a group of `[groups]` (a name ending in `*`) or a tuple of channel names."""
     params: Mapping[str, Any]
     name: Optional[str] = None
     """What later steps call this one (`input = "<name>"`); needed by a step whose algorithm gives a trace (a filter)."""
@@ -216,10 +233,17 @@ class Step:
         """Does this step run on the raw files of the source called `source_name`? (Always, unless the step names its `sources`.)"""
         return self.sources is None or source_name in self.sources
 
-    def channel_names(self, detector) -> list:
-        """The channels of `detector` this step applies to."""
+    def channel_names(self, detector, groups: Optional[Mapping] = None) -> list:
+        """The channels of `detector` this step applies to. `groups`: the `[groups]` of the definition (`DatasetSpec.groups`), for a step
+        whose `channels` is a group."""
         if self.channels == "all":
             return detector.channel_names()
+        if isinstance(self.channels, str) and self.channels.endswith("*"):
+            if self.channels not in (groups or {}):
+                raise ValueError(f"step {self.algorithm!r}: {self.channels!r} is not a group of this definition (its groups: {sorted(groups or {})})")
+            for name in groups[self.channels]:
+                detector.channel(name)                                 # KeyError for an unknown channel
+            return list(groups[self.channels])
         if isinstance(self.channels, str):
             names = detector.channels_with_role(self.channels[len("role:"):])
             if not names:
@@ -264,6 +288,10 @@ class DatasetSpec:
     """The registry the definition names (or, if it names none, the environment variable); empty if there is none."""
     metadata: Optional[Path] = None
     """The file the definition names as its run metadata (`[dataset] metadata`), or `None`. It is not opened until it is used."""
+    root_layout: Optional[Any] = None
+    """The names inside the ROOT output files (a `goldpan.adapters.rq_root.Layout`), or `None` for the defaults; only with `output_format = "root"`."""
+    groups: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    """The `[groups]` of the definition: a name ending in `*` -> channel names. A step's `channels` may name one."""
 
     def run_metadata(self):
         """The run metadata as a table (``{column: array}``, see `goldpan.runmeta.read_table`), or `None` if the definition names none.
@@ -365,6 +393,18 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
     if output_format != "root" and root_detector is not None:
         raise ValueError(f"{path}: root_detector only applies with output_format = \"root\"")
 
+    root_layout = None
+    if "root_layout" in d:
+        if output_format != "root":
+            raise ValueError(f"{path}: root_layout only applies with output_format = \"root\"")
+        from .adapters.rq_root import as_layout
+        try:
+            root_layout = as_layout(d["root_layout"])
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"{path}: [dataset] root_layout: {e}") from None
+    from .analysis import _groups
+    groups = _groups(str(path), raw.get("groups", {}))
+
     metadata = None
     if "metadata" in d:
         if not isinstance(d["metadata"], str) or not d["metadata"].strip():
@@ -420,8 +460,11 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
         channels = st["channels"]
         if isinstance(channels, list):
             channels = tuple(channels)
+        elif isinstance(channels, str) and channels.endswith("*") and len(channels) > 1:
+            if channels not in groups:
+                raise ValueError(f"{where}: channels {channels!r} is not a group: write it in a [groups] table (groups here: {sorted(groups)})")
         elif not (channels == "all" or (isinstance(channels, str) and channels.startswith("role:") and len(channels) > 5)):
-            raise ValueError(f"{where}: channels must be \"all\", \"role:<role>\" or a list of names, not {channels!r}")
+            raise ValueError(f"{where}: channels must be \"all\", \"role:<role>\", a group of [groups] or a list of names, not {channels!r}")
         name, source, suffix = st.get("name"), st.get("input"), st.get("suffix", "")
         if name is not None and not (isinstance(name, str) and _STEP_NAME.match(name)):
             raise ValueError(f"{where}: name must be letters, digits and underscores, starting with a letter, not {name!r}")
@@ -448,7 +491,7 @@ def _spec(raw: Mapping, path: Path) -> DatasetSpec:
             if not mine <= theirs:
                 raise ValueError(f"{where}: runs on the sources {sorted(mine)} but the step {source!r} that it reads runs only on {sorted(theirs)}")
         steps.append(Step(st["algorithm"], channels, dict(st.get("params", {})), name, source, suffix, only))
-    return DatasetSpec(d["name"], output, tuple(sources), tuple(steps), path, raw, output_format, root_detector, reg, metadata)
+    return DatasetSpec(d["name"], output, tuple(sources), tuple(steps), path, raw, output_format, root_detector, reg, metadata, root_layout, groups)
 
 
 _toml_key, _toml_value = _key, _value                                      # the writers of values live in `_toml`
@@ -465,6 +508,8 @@ def _toml_table(header: str, table: Mapping, sub: Optional[str] = None) -> list:
 
 def _toml_text(raw: Mapping, header: str) -> str:
     blocks = [_toml_table("[dataset]", raw["dataset"])]
+    if raw.get("groups"):
+        blocks.append(_toml_table("[groups]", raw["groups"]))
     blocks += [_toml_table("[[sources]]", s, "read") for s in raw.get("sources", [])]
     blocks += [_toml_table("[[processing]]", st, "params") for st in raw.get("processing", [])]
     comment = "".join(f"# {line}".rstrip() + "\n" for line in header.splitlines()) + ("\n" if header else "")
@@ -525,6 +570,10 @@ def fingerprint(spec: DatasetSpec, source: Source) -> str:
                "steps": [step_record(s) for s in spec.steps if s.applies_to(source.name)]}      # only the steps that run on this source
     if spec.output_format != "parquet":                    # a Parquet definition keeps the fingerprint it had before the key existed
         payload["output"] = {"format": spec.output_format, "root_detector": spec.root_detector}
+        if spec.root_layout is not None:                   # a ROOT definition without a layout keeps the fingerprint it had
+            payload["output"]["root_layout"] = asdict(spec.root_layout)
+    if spec.groups:                                        # a step's group changes which channels it runs on
+        payload["groups"] = {k: list(v) for k, v in spec.groups.items()}
     blob = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -584,8 +633,9 @@ class Dataset:
         of the definition (`metadata`) each event also gets its series' values as columns, joined now (`metadata=False` leaves them out)."""
         out = self.spec.output
         if self.spec.output_format == "root":
+            layout_arg = "" if self.spec.root_layout is None else f", layout={asdict(self.spec.root_layout)}"
             raise ValueError(f"{self.spec.path}: the output is ROOT files ({out}); read them with "
-                             f"goldpan.adapters.rq_root.read(path, detector={self.spec.root_detector}). processed() reads Parquet output only")
+                             f"goldpan.adapters.rq_root.read(path, detector={self.spec.root_detector}{layout_arg}). processed() reads Parquet output only")
         if not (out / _parquet.MANIFEST).exists():
             raise FileNotFoundError(f"nothing processed yet in {out}: run `python -m goldsluice run {self.spec.path}`")
         state = output_status(out)

@@ -427,3 +427,64 @@ def test_output_status_is_read_from_the_status_file_and_an_unfinished_run_is_war
         warnings.simplefilter("error")
         ds.processed()
 
+
+
+# ---- root_layout and [groups] (format 9)
+
+ROOT_TOP = 'name = "t"\noutput = "o"\noutput_format = "root"\nroot_detector = 7\n'
+
+
+def test_root_layout_names_the_trees_and_keys_and_only_goes_with_root_output(tmp_path, raw):
+    layout = 'root_layout = { directory = "rqDir", event_tree = "eventTree", detector_tree = "zip{n}" }'
+    spec = dataset.load(write(tmp_path, spec_text(raw, top=ROOT_TOP + layout)))
+    assert (spec.root_layout.directory, spec.root_layout.detector_tree, spec.root_layout.dump) == ("rqDir", "zip{n}", "dump")
+    assert dataset.load(write(tmp_path, spec_text(raw, top=ROOT_TOP), "n.toml")).root_layout is None
+    for top, message in [('name = "t"\noutput = "o"\n' + layout, "only applies"),
+                         (ROOT_TOP + 'root_layout = { detector_tree = "zip" }', "needs {n}"),
+                         (ROOT_TOP + 'root_layout = { tree = "zip{n}" }', "unknown key"),
+                         (ROOT_TOP + 'root_layout = "zip{n}"', "root_layout")]:
+        with pytest.raises(ValueError, match=message):
+            dataset.load(write(tmp_path, spec_text(raw, top=top), "x.toml"))
+
+
+def test_root_layout_changes_the_fingerprint_and_is_named_by_processed(tmp_path, raw):
+    fp = lambda s: dataset.fingerprint(s, s.sources[0])
+    plain = dataset.load(write(tmp_path, spec_text(raw, top=ROOT_TOP)))
+    named = dataset.load(write(tmp_path, spec_text(raw, top=ROOT_TOP + 'root_layout = { detector_tree = "zip{n}" }'), "l.toml"))
+    assert fp(plain) != fp(named)
+    with pytest.raises(ValueError, match="layout="):
+        Dataset(named).processed()
+
+
+GROUP_STEPS = ('[groups]\n"P*" = ["A", "B"]\n\n[[processing]]\nalgorithm = "peak"\nchannels = "P*"\n'
+               '[processing.params]\nglitch_samples = 10\namps_per_adc = 2.5\n')
+
+
+def test_a_step_may_use_a_group_of_the_definition(tmp_path, raw):
+    spec = dataset.load(write(tmp_path, spec_text(raw, steps=GROUP_STEPS)))
+    assert spec.groups == {"P*": ("A", "B")}
+    assert spec.steps[0].channels == "P*"
+    detector = toy_events().detector
+    assert spec.steps[0].channel_names(detector, spec.groups) == ["A", "B"]
+    with pytest.raises(ValueError, match="not a group"):
+        spec.steps[0].channel_names(detector)
+    plain = dataset.load(write(tmp_path, spec_text(raw), "p.toml"))
+    other = dataset.load(write(tmp_path, spec_text(raw, steps=GROUP_STEPS.replace('["A", "B"]', '["A"]')), "o.toml"))
+    assert dataset.fingerprint(spec, spec.sources[0]) != dataset.fingerprint(other, other.sources[0])
+    assert plain.groups == {}
+
+
+def test_groups_must_be_written_and_well_formed(tmp_path, raw):
+    undeclared = GROUP_STEPS.replace('[groups]\n"P*" = ["A", "B"]\n\n', '')
+    for steps, message in [(undeclared, "not a group"),
+                           (GROUP_STEPS.replace('"P*" = ', '"P" = ').replace('channels = "P*"', 'channels = "all"'), "ending in"),
+                           (GROUP_STEPS.replace('["A", "B"]', '"A"'), "list of channel names")]:
+        with pytest.raises(ValueError, match=message):
+            dataset.load(write(tmp_path, spec_text(raw, steps=steps), "g.toml"))
+
+
+def test_dump_writes_groups_and_a_root_layout_back(tmp_path, raw):
+    text = spec_text(raw, top=ROOT_TOP + 'root_layout = { detector_tree = "zip{n}" }', steps=GROUP_STEPS)
+    spec = dataset.load(write(tmp_path, text))
+    again = dataset.dump(spec, tmp_path / "again.dataset.toml")
+    assert again.groups == spec.groups and again.root_layout == spec.root_layout
