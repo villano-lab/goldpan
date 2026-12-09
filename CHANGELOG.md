@@ -8,6 +8,7 @@ goldpan was the folder `python/` of [NSDF-Data](https://github.com/villano-lab/N
 
 ### Added
 
+- Dataset definitions (format 9): `[dataset] root_layout` names the trees and keys of the ROOT output (as `[rq.layout]` does for reading), and a top-level `[groups]` table lets a step name a group of channels as its `channels` (`channels = "C*"`). Without them nothing changes; `goldsluice` passes the layout to the ROOT writer.
 - `@goldpan.analysis.cut(needs=[...])` marks a cut of an analysis; `Analysis.list_cuts()` lists the marked cuts with what they do and need, and `Analysis.needs(...)` gives the quantities to load for them.
 - Channel groups: shorthands ending in `*` for lists of channels, as many as you like (`[groups]` of `analysis.toml`, or `groups=` of `rqdata.load`).
 - `goldpan.rq_cuts.log_ratios(rqs, channels, max_scale=1.0)`; `phonon_log_ratios` is the same with `max` in microamps, as before.
