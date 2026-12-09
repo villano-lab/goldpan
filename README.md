@@ -55,8 +55,8 @@ skipped and counted; `max_events=` and `iter_chunks` keep a 15 GB file manageabl
 not read yet.
 
 **The RQs of the reconstruction.** `goldpan.adapters.rq_root` reads processed quantities from ROOT files (with uproot; the trees `rq/events` and
-`rq/det<N>`, other names with `layout=`) as a table of quantities, one record per event with the key `series`, `dump`, `event` first; `branches=` takes names and wildcards
-(`"C*max"`), a missing branch is NaN, and the detector number is always given. `goldpan.adapters.rq.attach(events, table)` adds such a table to an `Events` of
+`rq/det<N>`, other names with `layout=`) as an `RQData` (the one structure for RQs: flat numpy columns, one row per event, the key `series`, `dump`, `event` first); `branches=` takes names and wildcards
+(`"C*max"`), a missing branch is NaN, and the detector number is always given. `goldpan.adapters.rq.attach(events, table)` adds such a table (an `RQData`) to an `Events` of
 the same events, matched on the key (refusing missing events, duplicate rows and name clashes).
 
 **The RQs of a whole list of series, cached.** `goldpan.rqdata.load(dataset, rqs)` has the call of the collaboration's `rqdata`: `data = load("24260424_145101", ["trigger_type", "C*max"], groups={"C*": ["CA", "CB"]})`, then `data["CAmax"]` is one numpy array over every event of every series (a series name, a list of them, or a CSV with a `series` column), `data["series"]` says where each row came from and `data.files` which file was read. The second `load` comes from a cache in `~/.cache/goldpan/rqdata` (`$GOLDPAN_CACHE`), keyed on the size and modification time of the files and on the goldpan version, so a rewritten file is read again; asking for fewer RQs than a cached read has is free, `refresh=True` reads again, `cache=False` skips the cache, and `cache_info()` / `cache_clear()` manage it. Where the files are is not in the library: set `GOLDPAN_RQ_FILES` (a pattern with `{series}`) and `GOLDPAN_RQ_DETECTOR` once, or pass `files=` and `detector=`. A series stored as many files (the dumps of Run 76: `07221203_2025_F0001.root`, ...) is `files=".../{series}_F*.root"` with `all_files=True`.

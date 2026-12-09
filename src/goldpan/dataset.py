@@ -108,12 +108,12 @@ A detector name that is not in any registry is only a label, as before. `Dataset
 
     ds = Dataset.open("r76.dataset.toml")
     ev = ds.read()                          # the pulses, with the processed quantities attached (one Events)
-    q = ds.processed()                      # only the processed quantities, no pulses: small and fast
+    q = rqdata.load("S1", ["Side2pA_adc_max"], definition="r76.dataset.toml")   # only the processed quantities (an RQData): small and fast
     ev.quantities["Side2pA"]["current_max"]
 
 With `output_format = "root"` the quantities are written as ROOT files in the default RQ layout (`rq/events`
 and `rq/det<N>`, see `goldpan.adapters.rq_root.write`), under our names (`Side2pA_adc_max`); `root_detector` is that `N`. Read them with
-`goldpan.adapters.rq_root.read`: `Dataset.processed()` reads the Parquet output only. To name the tree and the keys differently, give
+`goldpan.adapters.rq_root.read`: `rqdata.load(..., definition=...)` reads either. To name the tree and the keys differently, give
 `root_layout` (the same names as `[rq.layout]` of an analysis; the keys you leave out keep the defaults), and read with the same layout::
 
     [dataset]
@@ -629,8 +629,16 @@ class Dataset:
         return f"Dataset({self.spec.name!r}, sources={[s.name for s in self.spec.sources]}, output={str(self.spec.output)!r})"
 
     def processed(self, *, detector: Optional[str] = None, metadata: bool = True) -> Events:
-        """The processed quantities of a detector, without pulses (an `Events` with no traces): one record per event. With the run metadata
+        """**Deprecated**: read the RQs with `goldpan.rqdata.load(series, rqs, definition=path)`, which gives an `RQData` (the one structure for RQs)
+        and adds the run metadata. Removed in a later release.
+
+        The processed quantities of a detector, without pulses (an `Events` with no traces): one record per event. With the run metadata
         of the definition (`metadata`) each event also gets its series' values as columns, joined now (`metadata=False` leaves them out)."""
+        warnings.warn("Dataset.processed() is deprecated: use goldpan.rqdata.load(series, rqs, definition=<this file>), which returns an RQData",
+                      DeprecationWarning, stacklevel=2)
+        return self._processed(detector=detector, metadata=metadata)
+
+    def _processed(self, *, detector: Optional[str] = None, metadata: bool = True) -> Events:
         out = self.spec.output
         if self.spec.output_format == "root":
             layout_arg = "" if self.spec.root_layout is None else f", layout={asdict(self.spec.root_layout)}"
@@ -662,7 +670,7 @@ class Dataset:
     def iter_events(self, source: Optional[str] = None, *, processed: bool = True) -> Iterator[Events]:
         """One `Events` per raw file of `source`: its pulses, with the processed quantities attached unless `processed=False`."""
         src = self.spec.source(source)
-        table = self.processed(detector=src.detector) if processed else None
+        table = self._processed(detector=src.detector) if processed else None
         for path in src.files():
             for ev in read_raw(src, path):
                 if table is not None:

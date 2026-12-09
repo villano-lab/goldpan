@@ -28,6 +28,7 @@ number, live in the analysis repository, which is versioned by itself and may be
     files = "/data/*_{series}.root"             # see goldpan.rqdata.find_file
     detector = 1                                # the N of the detector tree
     all_files = false                           # true if a series is several files (dumps): read every match
+    format = "root"                             # "root" or "parquet" (goldsluice output); the ending of `files` is the default
 
     [rq.layout]                                 # optional: the names in your files, where they differ from the defaults
     directory = "rq"                            # see goldpan.adapters.rq_root.Layout
@@ -92,6 +93,8 @@ class RQSettings:
     detector: Optional[int] = None
     all_files: Optional[bool] = None
     layout: Optional[Layout] = None
+    format: Optional[str] = None
+    """`"root"` or `"parquet"`: the format of the RQ files (`None`: the ending of `files` says)."""
 
 
 @dataclass(frozen=True)
@@ -176,7 +179,7 @@ def _check_requires(where: str, requires) -> None:
 def _rq_settings(where: str, table) -> RQSettings:
     if isinstance(table, dict) and "phonon_channels" in table:
         raise ValueError(f"{where} [rq]: phonon_channels is now a group: write a [groups] table with \"P*\" = [...]")
-    _unknown(f"{where} [rq]", table, {"files", "detector", "all_files", "layout"})
+    _unknown(f"{where} [rq]", table, {"files", "detector", "all_files", "layout", "format"})
     files, detector = table.get("files"), table.get("detector")
     if files is not None and not (isinstance(files, str) and "{series}" in files):
         raise ValueError(f"{where} [rq]: files must be a pattern with {{series}} in it, not {files!r}")
@@ -193,7 +196,10 @@ def _rq_settings(where: str, table) -> RQSettings:
             layout = as_layout(layout)
         except ValueError as e:
             raise ValueError(f"{where} [rq.layout]: {e}") from None
-    return RQSettings(files, detector, all_files, layout)
+    fmt = table.get("format")
+    if fmt is not None and fmt not in ("root", "parquet"):
+        raise ValueError(f"{where} [rq]: format must be \"root\" or \"parquet\", not {fmt!r}")
+    return RQSettings(files, detector, all_files, layout, fmt)
 
 
 class Analysis:

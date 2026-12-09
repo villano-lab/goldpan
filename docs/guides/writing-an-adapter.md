@@ -1,11 +1,11 @@
 # Writing an adapter
 
-An **adapter** is the only code that knows a file format. It turns one storage (a MIDAS file, an idx dump, a ROOT file, your lab's own format) into the objects the rest of `goldpan` works on; everything else in the library sees arrays and never a file. Four exist: `idx`, `parquet`, `midas` (they read traces into an `Events`) and `rq_root` (it reads processed quantities into a table). A new one is a small Python module. Start from the complete example in [`tests/example_adapter.py`](https://github.com/villano-lab/goldpan/blob/develop/tests/example_adapter.py) (about 50 lines, tested), then follow this page.
+An **adapter** is the only code that knows a file format. It turns one storage (a MIDAS file, an idx dump, a ROOT file, your lab's own format) into the objects the rest of `goldpan` works on; everything else in the library sees arrays and never a file. Four exist. `idx` and `midas` read raw files into an `Events` (traces); `parquet` reads goldpan's own format into an `Events`, with traces, processed quantities, or both (`parquet.read_rq` reads only the quantities, into an `RQData`); `rq_root` reads processed quantities from ROOT files into an `RQData`. A new one is a small Python module. Start from the complete example in [`tests/example_adapter.py`](https://github.com/villano-lab/goldpan/blob/develop/tests/example_adapter.py) (about 50 lines, tested), then follow this page.
 
 ## 1. Which shape
 
 - **Events adapter**: file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and one record of quantities per event. Use it for anything with waveforms. Examples: `idx`, `midas`, `parquet`.
-- **Table adapter**: file to an Awkward Array with one record per event whose first fields are the key `series`, `dump`, `event`, then the quantities. Use it for processed values without traces. `goldpan.adapters.rq.attach(events, table)` joins it to an `Events`. Example: `rq_root`, the model for a new one: take the detector number from the user, fill a branch the file lacks with NaN instead of failing, and test it by joining it to an `Events` with `attach`.
+- **Table adapter**: file to an `RQData` (`goldpan.data.RQData`, the one structure for RQs: a dict of flat numpy columns, one row per event, the key columns `series`, `dump`, `event` first, then the quantities). Use it for processed values without traces. `goldpan.adapters.rq.attach(events, rq)` joins it to an `Events`, and `rqdata.load` reads any of them with a cache. Example: `rq_root`, the model for a new one: take the detector number from the user, fill a branch the file lacks with NaN instead of failing, and test it by joining it to an `Events` with `attach`.
 
 ## 2. The rules every adapter follows
 

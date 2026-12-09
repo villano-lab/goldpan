@@ -36,6 +36,7 @@ goldpan and is the file that goldsluice's tests read too.
 
 **Where the files go is not decided here.** `write(events, path)` writes exactly where it is told and does not check that the folder is outside a Git repository: that guard, and the single output root (`GOLDSLUICE_OUTPUT`, see `goldpan.dataset`), belong to batch mode (`goldsluice run`, `goldsluice.batch.check_output_location`). Called by hand, keep the output outside the repository yourself.
 """
+import fnmatch
 import json
 import re
 import threading
@@ -49,7 +50,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..config import PulseConfig
-from ..data import ChannelInfo, Detector, Events, Readout, Segment
+from ..data import KEY_COLUMNS, ChannelInfo, Detector, Events, RQData, Readout, Segment
 from ..status import DONE, status
 
 REVISION = 1
@@ -264,6 +265,67 @@ def read(path, *, detector: Optional[str] = None, channels=None, events=None) ->
         n = result.n_events
         result = result.select(np.arange(n)[events] if isinstance(events, slice) else np.asarray(events))
     return result
+
+
+def _leaves(pf) -> dict:
+    """`{flat name: (column, field or None)}` for every quantity column of a file: a nested record `CA: {adc_max}` (format 1) is
+    `CA_adc_max`; a flat column keeps its name. The trace columns are not listed."""
+    out = {}
+    for field in pf.schema_arrow:
+        if field.name.startswith(TRACE_PREFIX):
+            continue
+        if pa.types.is_struct(field.type):
+            for i in range(field.type.num_fields):
+                out[f"{field.name}_{field.type.field(i).name}"] = (field.name, field.type.field(i).name)
+        else:
+            out[field.name] = (field.name, None)
+    return out
+
+
+def _as_numpy(array):
+    if isinstance(array, pa.ChunkedArray):
+        array = array.combine_chunks()
+    if pa.types.is_list(array.type) or pa.types.is_large_list(array.type) or pa.types.is_fixed_size_list(array.type):
+        return ak.from_arrow(array)                                   # ragged: stays awkward
+    out = array.to_numpy(zero_copy_only=False)
+    return np.array(out.tolist(), dtype=str) if out.dtype.kind == "O" else out
+
+
+@status(DONE)
+def read_rq(path, rqs=None, *, detector: Optional[str] = None) -> RQData:
+    """The quantities of the stream of one detector (or a single file) as an `RQData`: no traces are read. `rqs`: the names to read
+    (`*` and `?` allowed), `None` for all; a plain name that is not there is NaN. Only the columns asked for are read. Names:
+    the column's own name, and `<channel>_<quantity>` for a record column of a format 1 file."""
+    files = _files(path, detector)
+    parts = []
+    for file in files:
+        pf, _, _ = _open(file)
+        leaves = _leaves(pf)
+        wanted = [k for k in KEY_COLUMNS if k in leaves]
+        for name in (list(leaves) if rqs is None else rqs):
+            if any(c in name for c in "*?["):
+                hits = [k for k in leaves if fnmatch.fnmatchcase(k, name)]
+            else:
+                hits = [name] if name in leaves else []
+            wanted += [h for h in hits if h not in wanted]
+        paths = []
+        for k in wanted:
+            column, inner = leaves[k]
+            paths.append(column if inner is None else f"{column}.{inner}")
+        table = pf.read(columns=sorted(set(paths), key=paths.index))
+        part = RQData()
+        for k in wanted:
+            column, inner = leaves[k]
+            array = table.column(column)
+            if inner is not None:
+                array = pa.chunked_array([c.field(inner) for c in array.chunks]) if array.num_chunks else array
+            part[k] = _as_numpy(array)
+        n = table.num_rows
+        for name in (rqs or []):
+            if not any(c in name for c in "*?[") and name not in part:
+                part[name] = np.full(n, np.nan)
+        parts.append(part)
+    return parts[0] if len(parts) == 1 else RQData.concatenate(*parts)
 
 
 @status(DONE)

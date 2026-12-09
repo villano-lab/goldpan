@@ -37,6 +37,135 @@ TIME_COLUMN = "t_trigger"
 """The optional field with the trigger time in seconds, on the clock named in `Events.meta["clock"]`."""
 
 
+class RQData(dict):
+    """The one structure for RQs (processed quantities), whatever file they came from: a `dict` of column name -> numpy array, one
+    row per event, with the key columns `series`, `dump` and `event` first and then one column per quantity under a flat name
+    (`CAmax`, `CA_adc_max`). A column is a numpy array (an awkward array where a quantity is ragged; text is an array of strings).
+    Every reader returns it (`goldpan.rqdata.load`, `adapters.rq_root.read`, `adapters.parquet.read_rq`) and the cuts take it.
+
+    `.skipped`, `.files` and `.dataset` are what `rqdata.load` records (series with no file, the files read, what was asked for).
+    The link to pulses is by key: `goldpan.adapters.rq.attach(events, rq)`, and `rows_of`/`select` below."""
+    skipped: tuple = ()
+    files: dict = {}
+    dataset = None
+
+    @property
+    def n_events(self) -> int:
+        """The number of rows (events)."""
+        for v in self.values():
+            return len(v)
+        return 0
+
+    @property
+    def fields(self) -> list:
+        """The column names, key columns first."""
+        return list(self)
+
+    def take(self, index) -> "RQData":
+        """The rows at `index` (positions, a boolean mask or a slice) as a new `RQData` (the file bookkeeping is kept)."""
+        out = RQData({k: v[index] for k, v in self.items()})
+        out.skipped, out.files, out.dataset = self.skipped, self.files, self.dataset
+        return out
+
+    def rows_of(self, events, on=KEY_COLUMNS) -> np.ndarray:
+        """For each event of `events` (an `Events`, or any table with the key fields) the position of its row here, matched on `on`.
+        `ValueError` if a row key occurs twice, or an event has no row (the message names the first)."""
+        on = tuple(on)
+        for k in on:
+            if k not in self:
+                raise ValueError(f"the table has no field {k!r} to match on; they have {self.fields[:6]}...")
+        own = _key_codes([self[k] for k in on], [_key_column(events, k) for k in on])
+        mine, theirs = own
+        order = np.argsort(mine, kind="stable")
+        sorted_keys = mine[order]
+        if len(sorted_keys) > 1 and (sorted_keys[1:] == sorted_keys[:-1]).any():
+            dup = order[1:][sorted_keys[1:] == sorted_keys[:-1]][0]
+            raise ValueError(f"the table has two rows with {dict(zip(on, (self[k][dup].item() for k in on)))}: cannot match on {list(on)}")
+        at = np.searchsorted(sorted_keys, theirs)
+        at = np.minimum(at, max(len(sorted_keys) - 1, 0))
+        found = (sorted_keys[at] == theirs) if len(sorted_keys) else np.zeros(len(theirs), dtype=bool)
+        if not found.all():
+            first = int(np.flatnonzero(~found)[0])
+            first_key = {k: _key_column(events, k)[first].item() for k in on}
+            raise ValueError(f"{int((~found).sum())} of {len(theirs)} events have no row in the table on {list(on)}; first: {first_key}")
+        return order[at]
+
+    def select(self, events, on=KEY_COLUMNS) -> "RQData":
+        """The rows that belong to `events`, in the order of `events` (`take(rows_of(events))`)."""
+        return self.take(self.rows_of(events, on))
+
+    def with_metadata(self, table) -> "RQData":
+        """A copy with the run metadata (high voltage, trigger setting, ...) added as columns, by series. `table`: the path of a CSV
+        (`goldpan.runmeta.read_table`) or that table. A column with the name of an existing one is refused."""
+        from . import runmeta
+        columns = runmeta.per_event(np.asarray(self["series"]).tolist(), runmeta.read_table(table) if isinstance(table, (str, bytes)) or hasattr(table, "__fspath__") else table)
+        clash = sorted(set(columns) & set(self))
+        if clash:
+            raise ValueError(f"the run metadata column(s) {clash} have the name of an RQ column; rename them in the table")
+        out = RQData({**self, **{k: np.asarray(v) for k, v in columns.items()}})
+        out.skipped, out.files, out.dataset = self.skipped, self.files, self.dataset
+        return out
+
+    @classmethod
+    def concatenate(cls, *parts: "RQData") -> "RQData":
+        """The rows of `parts` one after the other; a column that a part lacks is NaN for its rows."""
+        names = []
+        for part in parts:
+            names += [k for k in part if k not in names]
+        out = cls()
+        for k in names:
+            out[k] = np.concatenate([part[k] if k in part else np.full(part.n_events, np.nan) for part in parts])
+        return out
+
+    @classmethod
+    def from_awkward(cls, table) -> "RQData":
+        """An `RQData` from an awkward table with one record per event (the key fields first; a nested record `CA: {max}` becomes `CA_max`)."""
+        out = cls()
+        for name in ak.fields(table):
+            inner = ak.fields(table[name])
+            for key, column in ([(f"{name}_{i}", table[name][i]) for i in inner] if inner else [(name, table[name])]):
+                out[key] = _column(column, str_ok=True)
+        return out
+
+    def to_awkward(self) -> ak.Array:
+        """The same rows as an awkward table of flat fields."""
+        return ak.Array({k: v for k, v in self.items()})
+
+
+def _column(values, str_ok=False):
+    try:
+        arr = ak.to_numpy(values)
+    except Exception:
+        return values                                     # ragged: stays awkward
+    if arr.dtype.kind == "O":
+        return np.array(ak.to_list(values), dtype=str)
+    return arr
+
+
+def _key_column(table, name) -> np.ndarray:
+    """The column `name` of an `Events` (its quantities), an `RQData` or an awkward table, as a numpy array."""
+    source = table.quantities if hasattr(table, "quantities") else table
+    column = source[name]
+    arr = column if isinstance(column, np.ndarray) else _column(column, str_ok=True)
+    return np.asarray(arr)
+
+
+def _key_codes(mine: list, theirs: list):
+    """One integer per row of each side so that equal keys have equal codes (numpy only, no Python loop over events)."""
+    codes_mine = np.zeros(len(mine[0]), dtype=np.int64)
+    codes_theirs = np.zeros(len(theirs[0]), dtype=np.int64)
+    for a, b in zip(mine, theirs):
+        both = np.concatenate([np.asarray(a).astype(str) if np.asarray(a).dtype.kind in "USO" else np.asarray(a),
+                               np.asarray(b).astype(str) if np.asarray(b).dtype.kind in "USO" else np.asarray(b)])
+        _, inverse = np.unique(both, return_inverse=True)
+        radix = int(inverse.max()) + 1 if len(inverse) else 1
+        codes_mine = codes_mine * radix + inverse[:len(a)]
+        codes_theirs = codes_theirs * radix + inverse[len(a):]
+        _, inverse = np.unique(np.concatenate([codes_mine, codes_theirs]), return_inverse=True)       # small codes again: no overflow
+        codes_mine, codes_theirs = inverse[:len(codes_mine)].astype(np.int64), inverse[len(codes_mine):].astype(np.int64)
+    return codes_mine, codes_theirs
+
+
 @dataclass(frozen=True)
 class ChannelInfo:
     name: str
