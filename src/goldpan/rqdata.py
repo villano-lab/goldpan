@@ -37,6 +37,13 @@ file is an error too, because it is more likely a typing mistake than a missing 
 skipped and listed in `data.skipped`. (The readers of single files, `goldpan.adapters.rq_root` and `midas`, can take the series
 from a file name written like `24260424_145101`; give them `series=` for any other naming.)
 
+**Parquet output of goldsluice, and a dataset definition.** The same call reads processed Parquet: `files` ending in `.parquet`
+(`"~/goldsluice-output/r76/NAI-S2/{series}_*.parquet"`, with `all_files=True`), or `format = "parquet"` under `[rq]` of an analysis,
+or `format="parquet"` in the call. Only the quantities are read, and only the columns asked for. A column is called what it was
+written as (`CA_adc_max`; a nested record of format 1, `CA: {adc_max}`, is read as `CA_adc_max`), and groups work on these names
+(`C*_adc_max`). `load(series, rqs, definition="r76.dataset.toml")` reads the output of a dataset definition, whatever its format, and adds
+its run metadata (`metadata=False` leaves it out). There is no detector number for Parquet. Every source gives an `RQData` (`goldpan.data`).
+
 **The cache.** `load` saves what it read in `$GOLDPAN_CACHE/rqdata` (default `~/.cache/goldpan/rqdata`, a folder of your own, never
 inside a repository). A later `load` of the same files reuses any cached read that contains all the branches asked for, so asking
 for fewer RQs than before costs nothing; `refresh=True` reads again and `cache=False` neither reads nor writes the cache. Unlike a
@@ -58,6 +65,8 @@ from typing import Callable, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
+from .data import RQData                                 # the one structure for RQs (re-exported here)
+
 from .status import DONE, status
 
 ENV_CACHE = "GOLDPAN_CACHE"
@@ -69,14 +78,6 @@ SERIES_NAME = re.compile(r"^(?!.*\.[cC][sS][vV]$)[A-Za-z0-9][A-Za-z0-9_.+-]*$")
 PHONON_CHANNELS = ["PAS1", "PAS2", "PBS1", "PBS2", "PCS1", "PCS2", "PDS1", "PDS2", "PES1", "PES2", "PFS1", "PFS2"]
 """The twelve phonon channels of Z7, in RQ naming, kept for existing code: nothing uses it unless you pass it as a group."""
 META_COLUMNS = ("series", "dump", "event")
-
-
-class RQData(dict):
-    """`dict` of branch name -> numpy array (plus `series`, `dump` and `event` per row), with `.skipped` (series with no file),
-    `.files` (series -> the file that was read) and `.dataset` (what was asked for)."""
-    skipped: tuple = ()
-    files: dict = {}
-    dataset = None
 
 
 def _goldpan_version() -> str:
@@ -198,13 +199,14 @@ def _stamp(path: str) -> list:
     return [os.path.abspath(path), st.st_size, st.st_mtime_ns]
 
 
-def _fileset_key(dataset, files: dict, detector: int, layout) -> str:          # files: series -> the stamp(s) of its file(s)
-    h = hashlib.sha1(json.dumps([detector, asdict(layout), sorted(files.items()), _goldpan_version()]).encode()).hexdigest()[:10]
+def _fileset_key(dataset, files: dict, detector: Optional[int], layout, format: str = "root") -> str:   # files: series -> the stamp(s) of its file(s)
+    what = [detector, asdict(layout), sorted(files.items()), _goldpan_version()] + ([format] if format != "root" else [])
+    h = hashlib.sha1(json.dumps(what).encode()).hexdigest()[:10]
     name = "custom"
     if isinstance(dataset, (str, Path)):
         p = Path(dataset)
         name = p.stem if p.suffix.lower() == ".csv" else p.name
-    return f"{re.sub(r'[^A-Za-z0-9_.+-]', '_', name)}_det{detector}_{h}"
+    return f"{re.sub(r'[^A-Za-z0-9_.+-]', '_', name)}_{f'det{detector}' if format == 'root' else 'parquet'}_{h}"
 
 
 def _cache_lookup(prefix: str, requested: list) -> Optional[str]:
@@ -218,43 +220,55 @@ def _cache_lookup(prefix: str, requested: list) -> Optional[str]:
     return None
 
 
-def _read_files(files: dict, requested: list, detector: int, layout) -> dict:
-    from .adapters import rq_root                                      # needs uproot
-    import awkward as ak
-    parts = {}
-    names = None
+def _read_files(files: dict, requested: list, detector, layout, fmt: str = "root") -> RQData:
+    """The RQs of the files of every series (`files`: series -> a path or a list of paths) as one `RQData`."""
+    parts = []
     for series, path in files.items():
-        table = rq_root.read(path, detector=detector, branches=requested, series=series, layout=layout)   # path: a file or a list of files
-        fields = ak.fields(table)
-        names = fields if names is None else names + [f for f in fields if f not in names]
-        n = len(table)
-        part = {}
-        for f in fields:
-            col = ak.to_numpy(table[f]) if f not in ("series", "dump") else np.array(table[f].to_list(), dtype=str)
-            part[f] = col
-        parts[series] = (part, n)
-    out = {}
-    for f in names or []:
-        pieces = []
-        for series, (part, n) in parts.items():
-            if f in part:
-                pieces.append(part[f])
-            else:                                                      # a branch a later file has and an earlier one lacks
-                pieces.append(np.full(n, np.nan))
-        out[f] = np.concatenate(pieces)
-    return out
+        if fmt == "parquet":
+            from .adapters import parquet                              # reads only the columns asked for
+            pieces = [parquet.read_rq(p, requested, detector=detector) for p in (path if isinstance(path, list) else [path])]
+            parts.append(pieces[0] if len(pieces) == 1 else RQData.concatenate(*pieces))
+        else:
+            from .adapters import rq_root                              # needs uproot
+            parts.append(rq_root.read(path, detector=detector, branches=requested, series=series, layout=layout))   # path: a file or a list of files
+    return RQData.concatenate(*parts) if parts else RQData()
+
+
+def _from_definition(path, detector, layout, metadata: bool):
+    """`(files, all_files, format, detector, layout, run metadata)` that read the output of the dataset definition `path`."""
+    from .dataset import load as load_definition, output_status
+    import warnings
+    spec = load_definition(path)
+    out = spec.output
+    state = output_status(out)
+    if state is not None and state.get("state") != "complete":
+        warnings.warn(f"{out}: the last `goldsluice run` did not finish (state {state.get('state')!r}, started {state.get('started')}): "
+                      f"the output may be incomplete. Run `python -m goldsluice run {spec.path}` again to finish it", stacklevel=3)
+    meta = spec.run_metadata() if metadata else None
+    if spec.output_format == "root":
+        return (str(out / "{series}_*.root"), True, "root", spec.root_detector if detector is None else detector,
+                spec.root_layout if layout is None else layout, meta)
+    names = {s.detector for s in spec.sources}
+    stream = detector if detector is not None else (next(iter(names)) if len(names) == 1 else None)
+    if stream is None:
+        raise ValueError(f"{spec.path} has several detectors {sorted(names)}: pass detector=<name>")
+    return str(out / str(stream) / "{series}_*.parquet"), True, "parquet", stream, layout, meta
 
 
 @status(DONE)
 def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, cache: bool = True, refresh: bool = False,
          verbose: bool = True, files: Union[str, Callable, None] = None, phonon_channels: Optional[Sequence[str]] = None,
-         all_files: Optional[bool] = None, analysis=None, groups: Optional[Mapping] = None, layout=None) -> RQData:
+         all_files: Optional[bool] = None, analysis=None, groups: Optional[Mapping] = None, layout=None,
+         format: Optional[str] = None, definition=None, metadata: bool = True) -> RQData:
     """All the requested RQs of every series of `dataset`, concatenated (see the module documentation).
 
     `dataset`: a series name, a list of series names, or the path of a CSV with a `series` column. A single name with no file
     raises `ValueError` (see *Series names* above). `rqs`: branch names, patterns
     and group names. `groups`, `layout`: see the module documentation (`phonon_channels` is the older spelling of the group `P*`).
-    `detector`: the number `N` of the detector tree (default `$GOLDPAN_RQ_DETECTOR`). `files`: where the files
+    `format`: `"root"` or `"parquet"` (default: what the analysis says under `[rq] format`, else `"parquet"` if `files` ends in `.parquet`,
+    else `"root"`). `definition`: the path of a dataset definition (`goldpan.dataset`): its output, whatever the format, is read in place of
+    `files`, and its run metadata is added unless `metadata=False`.
+    `detector`: the number `N` of the detector tree (default `$GOLDPAN_RQ_DETECTOR`; for Parquet the name of the detector's folder, if there are several). `files`: where the files
     are (default `$GOLDPAN_RQ_FILES`), see `find_file`. `cache=False` bypasses the cache and `refresh=True` reads again and
     replaces the entry. `all_files=True` reads every file that matches a series (its dumps, in name order) instead of the last one
     (default: what the analysis says, else the last one); `data.files` then maps each series to a list of files. Series with no file are skipped and listed in `data.skipped`.
@@ -272,10 +286,18 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
         layout = layout if layout is not None else analysis.rq.layout
         files = files if files is not None else (os.environ.get(ENV_FILES) or analysis.rq.files)
         detector = detector if detector is not None else (os.environ.get(ENV_DETECTOR) or analysis.rq.detector)
+        format = format if format is not None else analysis.rq.format
     from .adapters.rq_root import as_layout
+    run_metadata = None
+    if definition is not None:
+        files, all_files, format, detector, layout, run_metadata = _from_definition(definition, detector, layout, metadata)
     layout = as_layout(layout)
     requested = expand_branches(rqs, phonon_channels, groups)
-    detector = _detector(detector)
+    if format is None:
+        format = "parquet" if isinstance(files, str) and files.endswith(".parquet") else "root"
+    if format not in ("root", "parquet"):
+        raise ValueError(f"format must be \"root\" or \"parquet\", not {format!r}")
+    detector = _detector(detector) if format == "root" else (None if detector is None else str(detector))
     found, skipped = {}, []
     single = not named and isinstance(listed, str) and not Path(listed).expanduser().is_file()
     for series in series_list(listed, series_pattern):
@@ -289,7 +311,7 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
         raise ValueError(f"{datasets}no file for a series {listed!r}: check the spelling, the pattern "
                          f"{files or os.environ.get(ENV_FILES)!r} and that the disk is visible")
     stamps = {s: ([_stamp(f) for f in p] if isinstance(p, list) else _stamp(p)) for s, p in found.items()}
-    prefix = _fileset_key(dataset, stamps, detector, layout)
+    prefix = _fileset_key(dataset, stamps, detector if format == "root" else None, layout, format)
 
     out = RQData()
     hit = None if (refresh or not cache) else _cache_lookup(prefix, requested)
@@ -298,7 +320,7 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
             for name in z["__fields__"].tolist():
                 out[name] = z[name]
     else:
-        data = _read_files(found, requested, detector, layout) if found else {}
+        data = _read_files(found, requested, detector, layout, format) if found else {}
         out.update(data)
         for name in META_COLUMNS:
             out.setdefault(name, np.array([], dtype=str if name != "event" else np.int64))
@@ -310,6 +332,8 @@ def load(dataset, rqs: Sequence[str], detector: Union[int, str, None] = None, ca
             with open(tmp, "wb") as fh:
                 np.savez(fh, __requested__=np.array(requested), __fields__=np.array(list(out)), **out)
             os.replace(tmp, path)
+    if run_metadata is not None and found:
+        out = out.with_metadata(run_metadata)
     out.skipped, out.files, out.dataset = tuple(skipped), dict(found), dataset
     if verbose:
         if not found:

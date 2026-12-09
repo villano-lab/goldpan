@@ -8,9 +8,9 @@ an analysis repository (`goldpan.analysis`)::
 
     table = rq_root.read(path, detector=7, layout={"directory": "myDir", "detector_tree": "unit{n}", "event": "EventID"})
 
-This adapter returns them as a **table of quantities**: an Awkward Array with one
-record per event whose first fields are the event key (`series`, `dump`, `event`, as in `goldpan.data.KEY_COLUMNS`) followed by the
-RQs, so that `goldpan.adapters.rq.attach` can add them to an `Events` of the same events::
+This adapter returns them as an **`RQData`** (`goldpan.data.RQData`): flat columns, one row per event, the key columns (`series`,
+`dump`, `event`, as in `goldpan.data.KEY_COLUMNS`) first and then the RQs, so that `goldpan.adapters.rq.attach` can add them to an
+`Events` of the same events::
 
     from goldpan.adapters import rq_root, rq
     table = rq_root.read("24260424_145101.root", detector=7, branches=["trigger_type", "CA*"])
@@ -46,7 +46,7 @@ from typing import Iterator, Optional
 import awkward as ak
 import numpy as np
 
-from ..data import KEY_COLUMNS, Events
+from ..data import KEY_COLUMNS, Events, RQData
 from ..status import DONE, status
 
 REVISION = 1
@@ -166,7 +166,7 @@ def _series_of(file: Path, series: Optional[str]) -> str:
     return m.group(0)
 
 
-def _read_file(file: Path, detector: int, branches, series, layout: Layout, start=None, stop=None) -> ak.Array:
+def _read_file(file: Path, detector: int, branches, series, layout: Layout, start=None, stop=None) -> RQData:
     uproot = _uproot()
     with uproot.open(file) as f:
         event_tree, detector_tree = _trees(f, detector, layout)
@@ -177,7 +177,7 @@ def _read_file(file: Path, detector: int, branches, series, layout: Layout, star
         keys = event_tree.arrays([layout.dump, layout.event], entry_start=lo, entry_stop=hi, library="np")
         n = hi - lo
         columns = {"series": np.full(n, _series_of(file, series)),
-                   "dump": np.array([f"F{int(d):04d}" for d in keys[layout.dump]], dtype=object),
+                   "dump": np.array([f"F{int(d):04d}" for d in keys[layout.dump]], dtype=str),
                    "event": keys[layout.event].astype(np.int64)}
         for tree, names in ((event_tree, from_event), (detector_tree, from_detector)):
             if names:
@@ -188,23 +188,23 @@ def _read_file(file: Path, detector: int, branches, series, layout: Layout, star
         for name in missing:
             if not any(c in name for c in "*?["):
                 columns[name] = np.full(n, np.nan)
-    return ak.Array({k: (ak.Array(v.tolist()) if v.dtype == object else v) for k, v in columns.items()})
+    return RQData(columns)
 
 
 @status(DONE)
-def read(path, *, detector: int, branches=None, series: Optional[str] = None, layout=None) -> ak.Array:
-    """The RQs of `path` (a file, a list of files or a folder of `.root` files) as a table of quantities, one record per event.
+def read(path, *, detector: int, branches=None, series: Optional[str] = None, layout=None) -> RQData:
+    """The RQs of `path` (a file, a list of files or a folder of `.root` files) as an `RQData` (flat columns, one row per event).
 
     `detector` is the number of the detector tree to read (required). `layout`: the names in the file (`Layout`, or a mapping). `branches`: names (with `*`/`?` wildcards) to read, `None`
     for all; a name that no tree has is filled with NaN. The first fields are `series`, `dump`, `event`."""
     layout = as_layout(layout)
     parts = [_read_file(f, detector, branches, series, layout) for f in _files(path)]
-    return parts[0] if len(parts) == 1 else ak.concatenate(parts)
+    return parts[0] if len(parts) == 1 else RQData.concatenate(*parts)
 
 
 @status(DONE)
 def iter_chunks(path, *, chunk: int = 256, detector: int, branches=None, series: Optional[str] = None,
-                layout=None) -> Iterator[ak.Array]:
+                layout=None) -> Iterator[RQData]:
     """Yield the table of `read` in pieces of at most `chunk` events, file by file, without reading a file at once."""
     uproot = _uproot()
     layout = as_layout(layout)

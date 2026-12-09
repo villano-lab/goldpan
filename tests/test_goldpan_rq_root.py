@@ -8,6 +8,7 @@ pytest.importorskip("uproot")
 import synthetic_series as ss
 from goldpan import adapters
 from goldpan.adapters import parquet, rq, rq_root
+from goldpan.data import RQData
 
 NAMES = [n for n, _, _ in ss.sensors()]
 
@@ -29,25 +30,25 @@ def dump():
 
 def test_read_a_file_gives_one_record_per_event_with_the_key_first(folder, dump):
     t = rq_root.read(folder / "root" / "07221203_2025_F0001.root", detector=1, layout=ss.LAYOUT)
-    assert len(t) == dump.n_events and ak.fields(t)[:3] == ["series", "dump", "event"]
-    assert t["series"].to_list() == ["07221203_2025"] * 14 and t["dump"].to_list() == ["F0001"] * 14
-    assert t["event"].to_list() == list(dump.event)
+    assert t.n_events == dump.n_events and t.fields[:3] == ["series", "dump", "event"]
+    assert t["series"].tolist() == ["07221203_2025"] * 14 and t["dump"].tolist() == ["F0001"] * 14
+    assert t["event"].tolist() == list(dump.event)
     ref = ss.rqs(dump)
     for name in ("EventType", "PTOFamps", "Side2pAstd", "Side2pCmax", "Side2pFmaxbin"):
-        np.testing.assert_allclose(ak.to_numpy(t[name]), ref[name])
+        np.testing.assert_allclose(t[name], ref[name])
 
 
 def test_branches_can_be_named_and_use_wildcards(folder):
     f = folder / "root" / "07221203_2025_F0002.root"
     t = rq_root.read(f, detector=1, layout=ss.LAYOUT, branches=["EventType", "Side2p*max"])
-    got = set(ak.fields(t))
+    got = set(t.fields)
     assert got == {"series", "dump", "event", "EventType"} | {f"{n}max" for n in NAMES}
 
 
 def test_a_branch_the_file_does_not_have_is_nan_and_listed(folder):
     f = folder / "root" / "07221203_2025_F0001.root"
     t = rq_root.read(f, detector=1, layout=ss.LAYOUT, branches=["PTOFamps", "PFS2std"])
-    assert np.isnan(ak.to_numpy(t["PFS2std"])).all() and len(t) == 14
+    assert np.isnan(t["PFS2std"]).all() and t.n_events == 14
     assert rq_root.missing(f, detector=1, layout=ss.LAYOUT, branches=["PTOFamps", "PFS2std", "Nope*"]) == ["PFS2std", "Nope*"]
     assert "PFS2std" not in rq_root.branches(f, detector=1, layout=ss.LAYOUT)["zip1"]
 
@@ -67,14 +68,14 @@ def test_the_detector_is_required_and_must_exist(folder):
 
 def test_a_folder_or_a_list_of_files_concatenates_in_order(folder, dump):
     t = rq_root.read(folder / "root", detector=1, layout=ss.LAYOUT, branches=["EventType"])
-    assert len(t) == 24 and t["dump"].to_list() == ["F0001"] * 14 + ["F0002"] * 10
+    assert t.n_events == 24 and t["dump"].tolist() == ["F0001"] * 14 + ["F0002"] * 10
     u = rq_root.read(sorted((folder / "root").glob("*.root")), detector=1, layout=ss.LAYOUT, branches=["EventType"])
-    assert u["event"].to_list() == t["event"].to_list()
+    assert u["event"].tolist() == t["event"].tolist()
 
 
 def test_series_comes_from_the_file_name_unless_given(folder, tmp_path):
     f = folder / "root" / "07221203_2025_F0001.root"
-    assert rq_root.read(f, detector=1, layout=ss.LAYOUT, branches=["EventType"], series="X1")["series"].to_list()[0] == "X1"
+    assert rq_root.read(f, detector=1, layout=ss.LAYOUT, branches=["EventType"], series="X1")["series"].tolist()[0] == "X1"
     other = tmp_path / "rq.root"
     other.write_bytes(f.read_bytes())
     with pytest.raises(ValueError, match="series"):
@@ -84,14 +85,14 @@ def test_series_comes_from_the_file_name_unless_given(folder, tmp_path):
 def test_iter_chunks_joins_to_read(folder):
     f = folder / "root" / "07221203_2025_F0001.root"
     chunks = list(rq_root.iter_chunks(f, chunk=5, detector=1, layout=ss.LAYOUT, branches=["EventType", "Side2pAstd"]))
-    assert [len(c) for c in chunks] == [5, 5, 4]
+    assert [c.n_events for c in chunks] == [5, 5, 4]
     whole = rq_root.read(f, detector=1, layout=ss.LAYOUT, branches=["EventType", "Side2pAstd"])
-    assert ak.concatenate(chunks).to_list() == whole.to_list()
+    assert all(np.array_equal(RQData.concatenate(*chunks)[k], whole[k]) for k in whole)
 
 
 def test_the_registry_guesses_root_files_and_folders(folder):
-    assert len(adapters.read(folder / "root" / "07221203_2025_F0001.root", detector=1, layout=ss.LAYOUT, branches=["EventType"])) == 14
-    assert len(adapters.read(folder / "root", detector=1, layout=ss.LAYOUT, branches=["EventType"])) == 24
+    assert adapters.read(folder / "root" / "07221203_2025_F0001.root", detector=1, layout=ss.LAYOUT, branches=["EventType"]).n_events == 14
+    assert adapters.read(folder / "root", detector=1, layout=ss.LAYOUT, branches=["EventType"]).n_events == 24
     assert "rq_root" in adapters.available()
 
 
@@ -112,7 +113,7 @@ def test_attach_refuses_missing_events_duplicates_and_name_clashes(folder):
     ev = parquet.read(folder / "goldpan")
     table = rq_root.read(folder / "root", detector=1, layout=ss.LAYOUT, branches=["EventType"])
     with pytest.raises(ValueError, match="no row in the table"):
-        rq.attach(ev, table[:5])
+        rq.attach(ev, table.take(slice(0, 5)))
     with pytest.raises(ValueError, match="two rows"):
         rq.attach(ev, table, on=("event",))                                    # event numbers restart in every dump
     once = rq.attach(ev, table)
@@ -160,9 +161,9 @@ def test_write_uses_the_rq_container_and_our_names(tmp_path):
 def test_what_write_wrote_read_gives_back(tmp_path):
     rq_root.write(_quantities(), tmp_path, detector=7)
     t = rq_root.read(tmp_path, detector=7)
-    assert (t["series"].to_list(), t["dump"].to_list(), t["event"].to_list()) == (["24260424_145101"] * 3, ["F0001"] * 3, [10000, 10001, 10002])
-    assert t["A_adc_max"].to_list() == [0.0, 1.0, 2.0] and t["B_adc_max"].to_list() == [10.0, 11.0, 12.0]
-    np.testing.assert_allclose(t["A_max_time_s"].to_list(), [1e-4, 2e-4, 3e-4])
+    assert (t["series"].tolist(), t["dump"].tolist(), t["event"].tolist()) == (["24260424_145101"] * 3, ["F0001"] * 3, [10000, 10001, 10002])
+    assert t["A_adc_max"].tolist() == [0.0, 1.0, 2.0] and t["B_adc_max"].tolist() == [10.0, 11.0, 12.0]
+    np.testing.assert_allclose(t["A_max_time_s"].tolist(), [1e-4, 2e-4, 3e-4])
     assert rq_root.branches(tmp_path, detector=7)["det7"] == ["A_adc_max", "A_max_time_s", "B_adc_max"]
 
 
@@ -172,15 +173,15 @@ def test_write_makes_one_file_per_series_and_dump_and_a_folder_of_them_reads_as_
     files = rq_root.write(Events.concatenate(a, b), tmp_path, detector=1)
     assert [f.name for f in files] == ["24260424_145101_F0001.root", "24260424_145101_F0002.root"]
     t = rq_root.read(tmp_path, detector=1)
-    assert t["dump"].to_list() == ["F0001"] * 2 + ["F0002"] * 3
-    assert t["A_adc_max"].to_list() == [0.0, 1.0, 100.0, 101.0, 102.0]
-    assert [len(c) for c in rq_root.iter_chunks(tmp_path, chunk=4, detector=1)] == [2, 3]             # file by file
+    assert t["dump"].tolist() == ["F0001"] * 2 + ["F0002"] * 3
+    assert t["A_adc_max"].tolist() == [0.0, 1.0, 100.0, 101.0, 102.0]
+    assert [c.n_events for c in rq_root.iter_chunks(tmp_path, chunk=4, detector=1)] == [2, 3]             # file by file
 
 
 def test_write_replaces_a_file_of_the_same_name_and_never_assumes_the_detector(tmp_path):
     rq_root.write(_quantities(base=0.0), tmp_path, detector=7)
     rq_root.write(_quantities(base=50.0), tmp_path, detector=7)
-    assert rq_root.read(tmp_path, detector=7)["A_adc_max"].to_list() == [50.0, 51.0, 52.0]
+    assert rq_root.read(tmp_path, detector=7)["A_adc_max"].tolist() == [50.0, 51.0, 52.0]
     with pytest.raises(TypeError):
         rq_root.write(_quantities(), tmp_path)                                  # detector is required
 
@@ -216,7 +217,7 @@ def test_write_gives_the_trigger_type_as_a_number_in_the_event_tree_and_stores_t
         assert f["rq/events"]["trigger_type"].array(library="np").tolist() == [1.0, 0.0, 1.0]
         table = json.loads(str(f["infoDir/trigger_types"]))
     assert table["Unknown"] == 0 and table["Physics"] == 1 and table == rq_root.TRIGGER_CODES
-    assert rq_root.read(tmp_path, detector=7)["trigger_type"].to_list() == [1.0, 0.0, 1.0]            # read gives the number back, not the label
+    assert rq_root.read(tmp_path, detector=7)["trigger_type"].tolist() == [1.0, 0.0, 1.0]            # read gives the number back, not the label
 
 
 def test_write_refuses_a_trigger_type_that_has_no_number(tmp_path):

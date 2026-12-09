@@ -417,15 +417,15 @@ def test_output_status_is_read_from_the_status_file_and_an_unfinished_run_is_war
     assert dataset.output_status(out) is None
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        ds.processed()                                                                     # no status file: no warning
+        ds._processed()                                                                     # no status file: no warning
     (out / dataset.STATUS_FILE).write_text('{"state": "running", "started": "2026-11-02T12:00:00"}', encoding="utf-8")
     assert dataset.output_status(out)["state"] == "running"
     with pytest.warns(UserWarning, match="did not finish"):
-        ds.processed()
+        ds._processed()
     (out / dataset.STATUS_FILE).write_text('{"state": "complete"}', encoding="utf-8")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        ds.processed()
+        ds._processed()
 
 
 
