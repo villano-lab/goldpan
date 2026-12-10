@@ -58,15 +58,15 @@ def test_named_channels_come_from_their_board_and_input():
 def test_the_readout_is_the_one_given_and_the_events_are_keyed():
     ev = read()
     assert ev.detector.readout.config() is DCRC_RUN76 and ev.detector.readout.segment().n_samples == N_SAMPLES
-    assert ev.quantities["series"].to_list() == ["07221203_2025"] * 3
-    assert ev.quantities["dump"].to_list() == ["F0001"] * 3
-    assert ev.quantities["event"].to_list() == [10000, 10001, 10002]
+    assert ev.quantities["series"].tolist() == ["07221203_2025"] * 3
+    assert ev.quantities["dump"].tolist() == ["F0001"] * 3
+    assert ev.quantities["event"].tolist() == [10000, 10001, 10002]
     assert ev.detector.channel("Side2pA").unit == "board1" and ev.detector.channel("Side2pA").input == "1"
     assert ev.meta["adapter"] == "idx" and ev.meta["dropped_events"] == 0
 
 
 def test_trigger_types_are_a_quantity_when_the_dump_has_them():
-    assert read().quantities["trigger_type"].to_list() == ["Physics", "Unknown", "Physics"]
+    assert read().quantities["trigger_type"].tolist() == ["Physics", "Unknown", "Physics"]
     assert "trigger_type" not in read(FakeCdms(trigger_types=False)).quantities.fields
 
 
@@ -78,13 +78,13 @@ def test_roles_are_attached_by_channel_name():
 
 def test_events_missing_a_requested_board_are_dropped_and_counted():
     ev = read(FakeCdms(missing={(10001, 1)}))
-    assert ev.quantities["event"].to_list() == [10000, 10002]
+    assert ev.quantities["event"].tolist() == [10000, 10002]
     assert ev.meta["dropped_events"] == 1
 
 
 def test_events_come_in_numeric_order():
     ev = read(FakeCdms(events=(9999, 10001, 10000)))
-    assert ev.quantities["event"].to_list() == [9999, 10000, 10001]
+    assert ev.quantities["event"].tolist() == [9999, 10000, 10001]
 
 
 def test_no_common_events_and_inconsistent_samples_are_errors():
@@ -137,7 +137,7 @@ def test_a_cdms_with_one_table_of_traces_is_gathered_at_once_and_gives_the_same_
     for name in CHANNELS:
         np.testing.assert_array_equal(from_table.trace(name), plain.trace(name))
         assert from_table.trace(name).dtype == np.float64
-    assert from_table.quantities["event"].to_list() == plain.quantities["event"].to_list() == [10000, 10002]
+    assert from_table.quantities["event"].tolist() == plain.quantities["event"].tolist() == [10000, 10002]
     calls = []
     cdms = TableCdms()
     original = cdms.get_detector_channels

@@ -102,7 +102,7 @@ def test_attach_adds_the_rqs_to_events_by_key(folder, dump):
     ev = parquet.read(folder / "goldpan")
     table = rq_root.read(folder / "root", detector=1, layout=ss.LAYOUT, branches=["EventType", "PTOFamps", "Side2pCstd"])
     out = rq.attach(ev, table)
-    assert out.n_events == 14 and out.quantities["event"].to_list() == ev.quantities["event"].to_list()
+    assert out.n_events == 14 and out.quantities["event"].tolist() == ev.quantities["event"].tolist()
     np.testing.assert_allclose(ak.to_numpy(out.quantities["PTOFamps"]), ss.rqs(dump)["PTOFamps"])
     assert "PTOFamps" not in ev.quantities.fields                               # the original is unchanged
     out2 = rq.attach(ev, table, prefix="rq_")
@@ -128,7 +128,7 @@ def test_attach_can_match_on_fewer_fields(folder):
     table = rq_root.read(folder / "root" / "07221203_2025_F0001.root", detector=1, layout=ss.LAYOUT, branches=["EventType"], series="OTHER")
     with pytest.raises(ValueError, match="no row"):
         rq.attach(ev, table)                                                    # the series names differ
-    assert rq.attach(ev, table, on=("dump", "event")).quantities["EventType"].to_list()[:3] == [1, 2, 2]
+    assert rq.attach(ev, table, on=("dump", "event")).quantities["EventType"].tolist()[:3] == [1, 2, 2]
 
 
 # ---- write: our quantities in the RQ layout, under our names

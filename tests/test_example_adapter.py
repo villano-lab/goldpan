@@ -27,7 +27,7 @@ def test_the_example_passes_the_conformance_test(sample):
 def test_read_builds_the_events_the_guide_describes(sample):
     ev = npz.read(sample, **KW)
     assert ev.detector.channel_names() == ["A", "B"] and ev.n_events == 10 and ev.trace("A").shape == (10, 64)
-    assert ev.quantities["event"].to_list() == list(range(100, 110)) and ev.quantities["series"].to_list()[0] == "S1"
+    assert ev.quantities["event"].tolist() == list(range(100, 110)) and ev.quantities["series"].tolist()[0] == "S1"
     assert not ev.trace("A").flags.writeable
     assert npz.read(sample, channels=["B"], **KW).detector.channel_names() == ["B"]
 

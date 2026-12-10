@@ -4,7 +4,7 @@
 
 | Piece | What it is | Where |
 |---|---|---|
-| `Events` | An immutable container of one detector's events: the traces of each channel and segment (read-only arrays), and one record per event of the quantities, keyed by `series`, `dump` and `event`. | {py:mod}`goldpan.data` |
+| `Events` | An immutable container of one detector's events: the traces of each channel and segment (read-only arrays), and the quantities as an `RQData` (flat columns), keyed by `series`, `dump` and `event`. | {py:mod}`goldpan.data` |
 | Readout | How the data were sampled: `pretrigger_samples`, `glitch_samples`, `sample_period_s`. A `PulseConfig`, with presets such as `DCRC_RUN76` and `Z7` (to be replaced by readouts that come from a registry). **No defaults.** | {py:mod}`goldpan.config` |
 | Adapter | The only code that knows a file format: it turns idx dumps, MIDAS files, Parquet or ROOT RQ files into `Events` (or an `RQData`, the one structure for quantities) and, where possible, writes them. | {py:mod}`goldpan.adapters` |
 | Registry | The facts about the detectors (number, type, readout, which channel is wired where in a file format), kept **outside** the package in **one** folder of TOML files per analysis (a repository of its own, such as `goldreg-R76`) that a dataset definition names with `registry = "..."`; the library holds only the mechanism. | {py:mod}`goldpan.registry` |

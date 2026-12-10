@@ -9,7 +9,7 @@ follow the trace (amps for Z7 traces) and seconds::
     ev2 = compute(ev, {"max": pulse_max, "tmax": max_time}, channels=["A"])      # as quantities of an Events
 
 A *quantity* is any function `f(pulses, config)` returning one number per trace; `compute` adds the results to an `Events` as one
-record per channel (`ev2.quantities["A"]["max"]`). The baseline mean, std and subtraction already exist as
+column per channel and quantity (`ev2.quantities["A_max"]`). The baseline mean, std and subtraction already exist as
 `quantities.pretrigger_mean`, `quantities.pretrigger_std` and `operations.baseline_subtract`.
 """
 from dataclasses import replace
@@ -103,7 +103,7 @@ def rise_time(pulses, config: PulseConfig, lo: float = 0.1, hi: float = 0.9):
 def compute(events, quantities, channels, config: PulseConfig = None):
     """`events` (an `Events`) with, for each of `channels`, a record of the `quantities` (name -> `f(pulses, config)`) added.
 
-    `ev.quantities["A"]["max"]` is then one number per event. `config` defaults to the readout of the detector's main segment.
+    `ev.quantities["A_max"]` is then one number per event. `config` defaults to the readout of the detector's main segment.
     """
     config = config or events.detector.readout.config()
     columns = {ch: {name: f(events.trace(ch), config) for name, f in quantities.items()} for ch in channels}

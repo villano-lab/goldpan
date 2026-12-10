@@ -254,21 +254,18 @@ def _dump_number(dump: str) -> float:
     return float(int(m.group(1)))
 
 
-def _flat_quantities(quantities: ak.Array) -> dict:
-    """`{branch name: float64 array}`: a record field `Side2pC: {adc_max}` becomes `Side2pC_adc_max`, a plain field keeps its name."""
+def _flat_quantities(quantities) -> dict:
+    """`{branch name: float64 array}` of the quantity columns (`Side2pC_adc_max`), without the keys and text."""
     columns = {}
-    for name in ak.fields(quantities):
-        if name in KEY_COLUMNS:
+    for branch, values in quantities.items():
+        if branch in KEY_COLUMNS:
             continue
-        field = quantities[name]
-        inner = ak.fields(field)
-        for branch, values in ([(f"{name}_{k}", field[k]) for k in inner] if inner else [(name, field)]):
-            if not _BRANCH_NAME.match(branch):
-                raise ValueError(f"{branch!r} is not a usable branch name: letters, digits and underscores, not starting with a digit")
-            values = np.asarray(ak.to_numpy(values))
-            if values.dtype.kind in "USO":                       # text (trigger_type): a TTree branch is a number, so text is only in Parquet
-                continue
-            columns[branch] = values.astype(np.float64)
+        if not _BRANCH_NAME.match(branch):
+            raise ValueError(f"{branch!r} is not a usable branch name: letters, digits and underscores, not starting with a digit")
+        values = np.asarray(ak.to_numpy(values) if isinstance(values, ak.Array) else values)
+        if values.dtype.kind in "USO":                           # text (trigger_type): a TTree branch is a number, so text is only in Parquet
+            continue
+        columns[branch] = values.astype(np.float64)
     return columns
 
 
@@ -286,12 +283,12 @@ def write(events: Events, path, *, detector: int, layout=None) -> list:
     columns = _flat_quantities(events.quantities)
     if not columns:
         raise ValueError("the events have no quantities to write (only the keys)")
-    series = np.array(events.quantities["series"].to_list(), dtype=object)
-    dump = np.array(events.quantities["dump"].to_list(), dtype=object)
-    event = np.asarray(ak.to_numpy(events.quantities["event"]), dtype=np.float64)
+    series = np.array(events.quantities["series"].tolist(), dtype=object)
+    dump = np.array(events.quantities["dump"].tolist(), dtype=object)
+    event = np.asarray(events.quantities["event"], dtype=np.float64)
     trigger = None
-    if TRIGGER_TYPE in ak.fields(events.quantities):
-        labels = events.quantities[TRIGGER_TYPE].to_list()
+    if TRIGGER_TYPE in events.quantities:
+        labels = events.quantities[TRIGGER_TYPE].tolist()
         unknown = sorted({str(x) for x in labels} - set(TRIGGER_CODES))
         if unknown:
             raise ValueError(f"the trigger type {unknown} is not in rq_root.TRIGGER_CODES ({sorted(TRIGGER_CODES)}): add it there, "

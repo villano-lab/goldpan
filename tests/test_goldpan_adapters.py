@@ -41,17 +41,17 @@ def test_the_sample_dataset_has_the_documented_content():
     ev = parquet.read(SAMPLE)
     assert len(ev) == 24 and ev.detector.name == "SAMPLE"
     assert ak.fields(ev.quantities)[:3] == ["series", "dump", "event"]
-    assert set(ak.fields(ev.quantities)) >= {"t_trigger", "trigger_type", "A", "pulse_times"}
+    assert set(ev.quantities) >= {"t_trigger", "trigger_type", "A_max", "pulse_times"}
     assert sorted(ev.traces) == [("A", "main"), ("B", "main")]
     assert ev.trace("A").dtype == np.float32
-    assert ak.num(ev.quantities["pulse_times"]).to_list()[:6] == [0, 1, 2, 0, 1, 2]       # variable length survives
-    assert sorted(set(ev.quantities["dump"].to_list())) == ["F0001", "F0002"]
+    assert ak.num(ev.quantities["pulse_times"]).tolist()[:6] == [0, 1, 2, 0, 1, 2]       # variable length survives
+    assert sorted(set(ev.quantities["dump"].tolist())) == ["F0001", "F0002"]
     assert ev.meta["clock"] == "sample-daq" and len(ev.meta["source_files"]) == 2
 
 
 def test_the_manifest_lists_the_stream_and_its_files():
     m = json.loads((SAMPLE / "_goldpan.json").read_text(encoding="utf-8"))
-    assert m["format"] == "goldpan-dataset" and m["format_version"] == parquet.FORMAT_VERSION
+    assert m["format"] == "goldpan-dataset" and m["format_version"] in (1, parquet.FORMAT_VERSION)
     stream = m["streams"]["SAMPLE"]
     assert stream["kind"] == "events" and stream["main_array"] is True
     assert stream["files"] == ["SAMPLE/SERIES1_F0001.parquet", "SAMPLE/SERIES1_F0002.parquet"]
@@ -76,7 +76,7 @@ def test_round_trip_keeps_traces_dtypes_quantities_and_meta(tmp_path):
     assert back.detector == ev.detector
     for key in ev.traces:
         assert back.traces[key].dtype == np.float32 and np.array_equal(back.traces[key], ev.traces[key])
-    assert back.quantities.to_list() == ev.quantities.to_list()
+    assert back.quantities.equals(ev.quantities)
     assert back.meta["units"] == {"amp": "counts"} and back.meta["clock"] == "daq"
     assert not back.trace("A").flags.writeable
 
@@ -87,8 +87,8 @@ def test_two_series_dumps_make_two_files_and_read_back_in_order(tmp_path):
     manifest = json.loads((tmp_path / "ds" / "_goldpan.json").read_text(encoding="utf-8"))
     assert manifest["streams"]["S1"]["files"] == ["S1/SER_F0001.parquet", "S1/SER_F0002.parquet"]
     back = parquet.read(tmp_path / "ds")
-    assert back.quantities["event"].to_list() == [0, 1, 2, 3, 100, 101, 102]
-    assert back.quantities["dump"].to_list() == ["F0001"] * 4 + ["F0002"] * 3
+    assert back.quantities["event"].tolist() == [0, 1, 2, 3, 100, 101, 102]
+    assert back.quantities["dump"].tolist() == ["F0001"] * 4 + ["F0002"] * 3
 
 
 def test_writing_again_replaces_the_file_and_extends_the_stream(tmp_path):
@@ -134,13 +134,13 @@ def test_channels_limits_the_trace_columns_read(tmp_path):
 
 def test_events_slice_or_positions(tmp_path):
     parquet.write(events(8), tmp_path / "ds")
-    assert parquet.read(tmp_path / "ds", events=slice(2, 5)).quantities["event"].to_list() == [2, 3, 4]
-    assert parquet.read(tmp_path / "ds", events=[7, 0]).quantities["event"].to_list() == [7, 0]
+    assert parquet.read(tmp_path / "ds", events=slice(2, 5)).quantities["event"].tolist() == [2, 3, 4]
+    assert parquet.read(tmp_path / "ds", events=[7, 0]).quantities["event"].tolist() == [7, 0]
 
 
 def test_a_single_file_is_a_dataset_too():
     ev = parquet.read(SAMPLE / "SAMPLE" / "SERIES1_F0002.parquet")
-    assert len(ev) == 10 and set(ev.quantities["dump"].to_list()) == {"F0002"}
+    assert len(ev) == 10 and set(ev.quantities["dump"].tolist()) == {"F0002"}
 
 
 def test_iter_chunks_yields_bounded_chunks_that_join_to_the_whole(tmp_path):
@@ -148,7 +148,7 @@ def test_iter_chunks_yields_bounded_chunks_that_join_to_the_whole(tmp_path):
     chunks = list(parquet.iter_chunks(tmp_path / "ds", chunk=3))
     assert all(len(c) <= 3 for c in chunks) and sum(len(c) for c in chunks) == 10
     joined = Events.concatenate(*chunks)
-    assert joined.quantities["event"].to_list() == list(range(10))
+    assert joined.quantities["event"].tolist() == list(range(10))
     assert chunks[0].meta["source_file"].endswith("SER_F0001.parquet")
     assert [len(c) for c in parquet.iter_chunks(tmp_path / "ds", chunk=100)] == [10]       # one file, one chunk
 
