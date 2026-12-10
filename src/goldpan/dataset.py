@@ -235,7 +235,7 @@ class Step:
     sources: Optional[Tuple[str, ...]] = None
     """The names of the sources this step applies to, or `None` for all of them."""
     names: Mapping[str, str] = field(default_factory=dict)
-    """New names for quantities of this step (`{"adc_max": "max"}`); `suffix` is appended after."""
+    """New names for quantities of this step, by quantity name (`adc_max` becomes `max`); `suffix` is appended after."""
 
     def applies_to(self, source_name: str) -> bool:
         """Does this step run on the raw files of the source called `source_name`? (Always, unless the step names its `sources`.)"""
