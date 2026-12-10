@@ -10,6 +10,7 @@ Nothing about a readout is assumed: the sample period, the baseline window and e
 :maxdepth: 2
 :hidden:
 
+gold-star
 concepts
 guides
 reference/index
@@ -19,6 +20,7 @@ reference/index
 
 | You want to | Read |
 |---|---|
+| see how goldpan, goldsluice and goldmap work together | {doc}`gold-star` |
 | understand how the pieces fit | {doc}`concepts` |
 | set up an analysis, make a dataset, write a cut or an adapter | {doc}`guides` |
 | look up a function, class or module | {doc}`reference/index` |

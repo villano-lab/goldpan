@@ -2,12 +2,18 @@
 
 **goldpan**: a library of reusable pulse operations, cuts and derived quantities for SuperCDMS-type traces, factored out of
 the exploratory work of the NSDF-Data project (https://github.com/villano-lab/NSDF-Data). It is the Python package `goldpan`
-in `src/goldpan/`. Its companion for reducing whole datasets is [goldsluice](https://github.com/villano-lab/NSDF-Data/tree/main/goldsluice).
+in `src/goldpan/`. Its companion for reducing whole datasets is [goldsluice](https://github.com/villano-lab/goldsluice).
 
 **Install it:** `python -m pip install goldpan` (from PyPI), with the extras you need: `goldpan[archive]` (HDF5),
 `goldpan[parquet]` (the native format), `goldpan[root]` (RQs in ROOT files), `goldpan[midas]` (MIDAS files). To work on it,
 clone this repository and `python -m pip install -e ".[archive,parquet,root,midas]" pytest`; an edit to a module then takes
 effect at once. `check_environment.py` warns if it is not installed. **Documentation:** https://villano-lab.github.io/goldpan/ (the reference is read from the docstrings). How to contribute: `CONTRIBUTING.md`.
+
+## How gold* fits together
+
+![How gold* fits together](https://raw.githubusercontent.com/villano-lab/goldpan/develop/docs/gold-star.svg)
+
+goldpan, goldsluice and goldmap are together **gold\*** ("gold star"). What the parts are: [How gold* fits together](https://github.com/villano-lab/goldpan/blob/develop/docs/gold-star.md).
 
 ```python
 from goldpan import quantities as q

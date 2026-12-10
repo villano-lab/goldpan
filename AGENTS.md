@@ -15,6 +15,10 @@ What is **not** here, and stays in NSDF-Data: the detector registry (`registry/`
 
 The maintainer is Anthony Villano (@villaa).
 
+## The gold* diagram
+
+`docs/gold-star.svg` and `docs/gold-star.md` are the reference for how goldpan, goldsluice and goldmap (gold*) work together. A change to how they work together updates them in the same piece of work, in all three repositories (the master copy is in goldpan).
+
 ## Before you change anything
 
 1. `git status` and `git log --oneline -3`. Pull first. Be on a `feature/*` branch made from an up-to-date `develop`.

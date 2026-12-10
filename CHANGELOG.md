@@ -16,6 +16,7 @@ goldpan was the folder `python/` of [NSDF-Data](https://github.com/villano-lab/N
 - `all_files` under `[rq]` of `analysis.toml`, for series stored as several files (dumps): `rqdata.load` then reads every one, without `all_files=True` in each call.
 - Guides *Start an analysis repository*, *Make a dataset* and *Write and test a cut*, with a copyable example analysis of invented data in `examples/analysis-template` that the tests run.
 - **Analysis repositories** (`goldpan.analysis`). What belongs to one analysis (named datasets, cut functions, detector registry, where its RQ files are and its channel groups) lives in a folder of its own, described by `analysis.toml`; `analysis.load(folder)` or the variable `GOLDPAN_ANALYSIS` reads it. `datasets.json` has the format of the collaboration's `rqdata`, so existing series lists work as they are. `rqdata.load` takes `analysis=` and then accepts a dataset name. `GOLDPAN_ANALYSIS` also supplies the `registry/` inside it to `registry.load`. Nothing existing changes without these.
+- The diagram of how gold* fits together, in the documentation and the README.
 
 ### Changed
 
