@@ -1,4 +1,4 @@
-"""The complete example adapter of the guide "Writing an adapter" (docs/developers/writing-an-adapter.pdf).
+"""The complete example adapter of the guide "Writing an adapter" (docs/guides/writing-an-adapter.md).
 
 The format is invented and as small as can be: a NumPy `.npz` file with one array `(n_events, n_samples)` per channel, an optional
 `event` array and an optional `period_s` (seconds per sample). Everything an adapter has to do is here, in one page:
