@@ -83,7 +83,9 @@ def iter_chunks(path, *, chunk=256, **kw) -> Iterator[Events]  # optional
 def write(events, path) -> None                                # optional
 ```
 
-`iter_chunks` gives the same events in pieces (for a file larger than memory); `write` makes a file that `read` reads back.
+`iter_chunks` is optional. It yields the same events as `read`, at most `chunk` at a time, so that a file larger than memory can be processed; `goldsluice run` uses it when it exists. Write it if your files can be large. It must read the file in pieces: the example's version reads everything and then slices, which is only acceptable for small files.
+
+`write` is optional too: it makes a file that `read` reads back.
 
 ### A complete `read`
 
