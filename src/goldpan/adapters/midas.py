@@ -228,7 +228,7 @@ def registry_entry(detector: OdbDetector, *, origin: str = "the begin-of-run ODB
               f'evidence = "/Detectors/Det{detector.number:02d}/DCRCInfo in {origin}"',
               "# readout = \"...\"                      # add: the name of the readout of these data",
               "# series = [\"...\"]                     # add: the series this entry applies to",
-              f'# [detectors."{detector.name or "Det%02d" % detector.number}".midas]   # add: detector_id and the channels of this file format']
+              f'# [detectors."{detector.name or "Det%02d" % detector.number}".midas_scdms]   # add: detector_id and the channels of this file format']
     return "\n".join(lines) + "\n"
 
 

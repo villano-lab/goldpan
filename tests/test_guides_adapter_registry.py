@@ -37,7 +37,7 @@ def test_the_registry_of_the_guide_loads(tmp_path):
     (tmp_path / "detectors.toml").write_text(blocks("writing-a-registry.md", "toml")[0], encoding="utf-8")
     reg = registry.load(tmp_path, use_environment=False)
     record = reg.detector("MYDET")
-    assert record.read_defaults("midas")["detector_id"] == 1
+    assert record.read_defaults("midas_scdms")["detector_id"] == 1 == record.read_defaults("midas")["detector_id"]
     assert reg.readout_config(record.readout).pretrigger_samples == 100
     registry.add_record(tmp_path, "detectors", "OTHERDET", {"number": 2, "readout": "MY_READOUT", "status": "inferred", "evidence": "test"})
     assert tomllib.loads((tmp_path / "detectors.toml").read_text(encoding="utf-8"))["detectors"]["OTHERDET"]["number"] == 2
@@ -62,3 +62,14 @@ def test_lists_given_as_columns_become_arrays():
     quantities = make_events(event=[1, 2]).quantities
     with pytest.raises(TypeError, match="read-only"):
         quantities |= {"A_max": [1.0, 2.0]}
+
+
+def test_midas_scdms_is_the_midas_adapter(tmp_path):
+    from goldpan import adapters
+    from goldpan.adapters import midas, midas_scdms
+    assert midas_scdms is midas and "midas_scdms" in adapters.available() and adapters.revision("midas_scdms") == midas.REVISION
+    table = {"status": "inferred", "evidence": "test", "midas": {"detector_id": 1}}
+    registry.add_record(tmp_path, "detectors", "OLD", table)
+    assert registry.load(tmp_path, use_environment=False).detector("OLD").read_defaults("midas_scdms") == {"detector_id": 1}
+    with pytest.raises(ValueError, match="same format"):
+        registry.record_text("detectors", "BOTH", {**table, "midas_scdms": {"detector_id": 2}})

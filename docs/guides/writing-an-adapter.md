@@ -4,7 +4,7 @@ An **adapter** is the only code that knows a file format. It turns one storage (
 
 Four exist:
 
-- `idx` reads the idx dumps of the NSDF archive, and `midas` reads **SuperCDMS** MIDAS files (not any MIDAS file: MIDAS leaves what is inside an event to each experiment). Both give an `Events`: the traces, with their quantities (an `RQData`) beside them.
+- `idx` reads the idx dumps of the NSDF archive, and `midas_scdms` reads **SuperCDMS** MIDAS files (not any MIDAS file: MIDAS leaves what is inside an event to each experiment; `midas` is the older name of this adapter and still works). Both give an `Events`: the traces, with their quantities (an `RQData`) beside them.
 - `parquet` reads goldpan's own format: `read` for traces (an `Events`), `read_rq` for quantities (an `RQData`).
 - `rq_root` reads processed quantities (RQs) from ROOT files into an `RQData`.
 
@@ -18,7 +18,7 @@ Events are identified by three **key** values, which every adapter must provide:
 
 ## 1. Which shape
 
-- **Events adapter:** file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and the quantities in an `RQData` (flat columns, such as `A_max`). Use it for anything with waveforms. Examples: `idx`, `parquet` and `midas` (for SuperCDMS MIDAS files).
+- **Events adapter:** file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and the quantities in an `RQData` (flat columns, such as `A_max`). Use it for anything with waveforms. Examples: `idx`, `parquet` and `midas_scdms`.
 - **Table adapter:** file to an `RQData`, for processed values without traces. `goldpan.data.RQData` is the one structure for RQs. It is a table with one row per event and one column (a NumPy array) per quantity, after the key columns `series`, `dump` and `event`. `rqdata.load` reads these tables with a cache. Example: `rq_root`.
 
 Copy `rq_root` when writing a new table adapter. Yours should likewise:
@@ -44,14 +44,14 @@ joined = rq.attach(events, table)
 | Rule | Why |
 |---|---|
 | **The caller names the detector, the channels and the readout.** `read(path, *, detector_name, config, ...)`, plus a channel map such as `{"A": 0}` when the file numbers its channels. Never a default. | A wrong default sample period would change every time and energy without any error. |
-| **Check your arguments against the file.** Where the file records something that was also passed to `read`, such as the sample period in `config`, compare them and raise a `ValueError` that gives both values. Raise an error too if a requested channel is not in the file. | For example, the SuperCDMS `midas` adapter raises an error if you say the samples are 0.8 us apart and the file says they are 1.6 us. |
+| **Check your arguments against the file.** Where the file records something that was also passed to `read`, such as the sample period in `config`, compare them and raise a `ValueError` that gives both values. Raise an error too if a requested channel is not in the file. | For example, `midas_scdms` raises an error if you say the samples are 0.8 us apart and the file says they are 1.6 us. |
 | **The key is `series`, `dump`, `event`.** Event numbers restart in every dump. Take series and dump from the file name unless the caller gives them. | Without the dump, two events share a number. |
 | **Build with `Events.from_arrays(...)`** (or `Events(...)`). The constructor checks the shapes and the key, and makes the traces read-only. | You cannot return a malformed `Events`. |
 | **Keep the file's dtype** (`uint16` stays `uint16`); times in seconds; `meta` holds provenance (`adapter`, `source`, run information) and only JSON-friendly values. | Parquet stores `meta` as JSON; no hidden conversions. |
 | **Skip and count, never invent.** Events without the channels asked for are skipped and counted in `meta`. | A silent wrong join corrupts a result. |
 | **If the file is cut off partway,** return the events you could read and set `meta["complete"] = False`, without raising an error. | A run that was interrupted still has good events. |
-| **If the file uses a feature your adapter cannot read yet,** raise `NotImplementedError` and name the feature. | For example, the SuperCDMS `midas` adapter does this for hybrid sampling, where parts of one trace are sampled at different rates. |
-| **Read only what is asked for.** Take a `channels` argument and a way to stop early (`max_events`); a raw file can be 15 GB. | The SuperCDMS `midas` adapter reads past channels it was not asked for. |
+| **If the file uses a feature your adapter cannot read yet,** raise `NotImplementedError` and name the feature. | For example, `midas_scdms` does this for hybrid sampling, where parts of one trace are sampled at different rates. |
+| **Read only what is asked for.** Take a `channels` argument and a way to stop early (`max_events`); a raw file can be 15 GB. | `midas_scdms` reads past channels it was not asked for. |
 
 ### The readout: `config`
 
@@ -152,7 +152,7 @@ Then add the tests only you can write: the error messages, a truncated file, a c
 
 ## 6. Tips for writing an adapter
 
-- **Look at a real file early.** A format's documentation or source rarely shows everything. The SuperCDMS `midas` adapter was first written from the source of the library that writes its files, and a real file then showed sections the source did not make obvious: an extra block to read past, events of other kinds, and an end-of-run event that says whether the file is complete.
+- **Look at a real file early.** A format's documentation or source rarely shows everything. `midas_scdms` was first written from the source of the library that writes its files, and a real file then showed sections the source did not make obvious: an extra block to read past, events of other kinds, and an end-of-run event that says whether the file is complete.
 - **The file's numbers may not mean what their names suggest.** In SuperCDMS MIDAS files, for instance, the serial number of the begin- and end-of-run events is the run number. Check, and write it down in the docstring.
 - **Do not guess a missing format feature.** Raise a clear error naming the feature, and add it when a file needs it.
 - **Truncated and compressed files are normal.** Test a file cut in half; read compressed files (`.gz`, `.lz4`) as streams.

@@ -2,7 +2,7 @@
 
 * `goldpan.adapters.parquet`: the native format (reads and writes); its docstring is the specification.
 * `goldpan.adapters.idx`: a dump of the NSDF archive (reads).
-* `goldpan.adapters.midas`: raw SuperCDMS SNOLAB DAQ files, `.mid`, `.mid.gz` or `.mid.lz4` (reads).
+* `goldpan.adapters.midas_scdms` (or `midas`, its older name): raw SuperCDMS SNOLAB DAQ files, `.mid`, `.mid.gz` or `.mid.lz4` (reads).
 * `goldpan.adapters.rq_root`: processed quantities (RQs) in ROOT files, read with uproot (reads a *table of quantities*, not
   traces; `goldpan.adapters.rq.attach` adds it to an `Events`).
 
@@ -15,7 +15,8 @@ file. `goldsluice run` records the revision of the reader of each output and red
 import importlib
 
 _BUILTIN = {"parquet": "goldpan.adapters.parquet", "idx": "goldpan.adapters.idx",
-            "rq_root": "goldpan.adapters.rq_root", "midas": "goldpan.adapters.midas"}
+            "rq_root": "goldpan.adapters.rq_root", "midas": "goldpan.adapters.midas",
+            "midas_scdms": "goldpan.adapters.midas"}
 _registered = {}
 
 
