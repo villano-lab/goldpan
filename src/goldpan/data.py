@@ -49,6 +49,27 @@ class RQData(dict):
     files: dict = {}
     dataset = None
 
+    def __init__(self, *args, **columns):
+        super().__init__()
+        for name, values in dict(*args, **columns).items():
+            dict.__setitem__(self, name, _from_list(values))
+
+    def __setitem__(self, name, values):
+        dict.__setitem__(self, name, _from_list(values))
+
+    def setdefault(self, name, default=None):
+        if name not in self:
+            self[name] = default
+        return self[name]
+
+    def update(self, *args, **columns):
+        for name, values in dict(*args, **columns).items():
+            self[name] = values
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
     @property
     def n_events(self) -> int:
         """The number of rows (events)."""
@@ -154,7 +175,7 @@ class _ReadOnly(RQData):
     def _refuse(self, *args, **kwargs):
         raise TypeError("the quantities of an Events are read-only; use Events.with_quantities")
 
-    __setitem__ = __delitem__ = pop = popitem = update = setdefault = clear = _refuse
+    __setitem__ = __delitem__ = __ior__ = pop = popitem = update = setdefault = clear = _refuse
 
     def take(self, index) -> RQData:
         return RQData(self).take(index)
@@ -169,6 +190,17 @@ def _freeze(columns: dict) -> "_ReadOnly":
             v.flags.writeable = False
         dict.__setitem__(out, k, v)
     return out
+
+
+def _from_list(values):
+    """A column given as a list or tuple as the array it stands for (awkward if its entries differ in length); anything else as it is."""
+    if not isinstance(values, (list, tuple)):
+        return values
+    try:
+        array = np.asarray(values)
+    except ValueError:
+        return ak.Array(values)
+    return ak.Array(values) if array.dtype.kind == "O" else array
 
 
 def _flat(name, values):
