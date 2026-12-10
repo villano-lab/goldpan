@@ -10,6 +10,12 @@ Four exist:
 
 A new one is a small Python module. Start from the complete example in [`tests/example_adapter.py`](https://github.com/villano-lab/goldpan/blob/develop/tests/example_adapter.py) (about 50 lines, tested), then follow this page.
 
+Events are identified by three **key** values, which every adapter must provide:
+
+- **series:** the name of one stretch of data taking (SuperCDMS names it by the date and time it started);
+- **dump:** one file of a series, labelled `F0001`, `F0002`, ...;
+- **event:** the number of the event. It starts again in every dump, so it takes all three to name one event.
+
 ## 1. Which shape
 
 - **Events adapter:** file to `goldpan.data.Events`: the traces of one detector (read-only arrays, one per channel) and the quantities in an `RQData` (flat columns, such as `A_max`). Use it for anything with waveforms. Examples: `idx`, `midas`, `parquet`.
