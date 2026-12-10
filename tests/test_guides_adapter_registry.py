@@ -31,6 +31,8 @@ def test_the_read_in_the_adapter_guide_is_the_example():
     example = (ROOT / "tests" / "example_adapter.py").read_text(encoding="utf-8")
     block = next(b for b in blocks("writing-an-adapter.md", "python") if "NOT_CHANNELS = " in b)
     assert block[block.index("def read("):] in example
+    pieces = next(b for b in blocks("writing-an-adapter.md", "python") if "def _blocks(" in b)
+    assert pieces in example
 
 
 def test_the_registry_of_the_guide_loads(tmp_path):
