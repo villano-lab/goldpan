@@ -16,7 +16,8 @@ from pathlib import Path
 import awkward as ak
 import numpy as np
 
-from .data import KEY_COLUMNS, Events
+from .config import PulseConfig
+from .data import KEY_COLUMNS, ChannelInfo, Detector, Events, Readout
 from .status import DONE, status
 
 
@@ -27,6 +28,16 @@ def _same(a: Events, b: Events, what: str) -> None:
         assert np.array_equal(a.traces[key], b.traces[key]), f"{what}: traces[{key}] differ"
     assert list(a.quantities) == list(b.quantities), f"{what}: the quantity columns differ"
     assert a.quantities.equals(b.quantities), f"{what}: the quantities differ"
+
+
+@status(DONE)
+def make_events(series="24260424_145101", dump="F0001", event=(1, 2, 3), *, channels=("A",), n_samples: int = 50) -> Events:
+    """A small made-up `Events` for tests: one event per entry of `event`, with all-zero traces on `channels`. `series` and `dump`
+    are one value for all events or one per event. Its detector is called `TEST` and its readout gives no sample period."""
+    config = PulseConfig(pretrigger_samples=0, glitch_samples=0, sample_period_s=None)
+    detector = Detector("TEST", tuple(ChannelInfo(c) for c in channels), Readout.single(n_samples, config))
+    traces = {c: np.zeros((len(event), n_samples)) for c in channels}
+    return Events.from_arrays(detector, traces, series=series, dump=dump, event=np.asarray(event))
 
 
 @status(DONE)

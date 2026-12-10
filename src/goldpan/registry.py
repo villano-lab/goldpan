@@ -71,6 +71,9 @@ a list separated like `PATH`, are refused)."""
 
 STATUSES = ("confirmed", "inferred")
 
+_SAME_FORMAT = (("midas", "midas_scdms"),)
+"""Formats with two names: a table of either name serves a source of both (a record may not have both)."""
+
 _TOP = {"format_version", "readouts", "detectors"}
 _READOUT_NUMBERS = ("pretrigger_samples", "glitch_samples", "sample_period_s")
 _COMMON = {"status", "evidence", "description", "series"}
@@ -118,7 +121,8 @@ class DetectorRecord:
 
     def read_defaults(self, format: str) -> dict:
         """The defaults for `[sources.read]` of a source of file format `format` (empty if the record has none)."""
-        return {k: v for k, v in self.read.get(format, {}).items()}
+        names = next((pair for pair in _SAME_FORMAT if format in pair), (format,))
+        return {k: v for name in names for k, v in self.read.get(name, {}).items()}
 
 
 class FolderSource:
@@ -186,6 +190,9 @@ def _detector(name: str, t: Mapping, origin: str) -> DetectorRecord:
     scalar = {k: v for k, v in t.items() if not isinstance(v, Mapping)}
     formats = {k: v for k, v in t.items() if isinstance(v, Mapping)}
     _unknown(where, scalar, _DETECTOR)
+    for pair in _SAME_FORMAT:
+        if all(n in formats for n in pair):
+            raise ValueError(f"{where}: {' and '.join(pair)} are the same format; give one table")
     st, ev, desc, series = _common(where, scalar)
     odb_name, readout = scalar.get("odb_name"), scalar.get("readout")
     for key, v in (("odb_name", odb_name), ("readout", readout)):
