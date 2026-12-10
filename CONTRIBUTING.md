@@ -19,7 +19,7 @@ Rules:
 - Delete a branch only after it is merged, and only one you made.
 - A change a user would notice gets a line under `[Unreleased]` in `CHANGELOG.md`.
 - Only a `release/*` or `hotfix/*` branch changes the version in `pyproject.toml` or renames `[Unreleased]`.
-- The tests (`python -m pytest`, after `python -m pip install -e ".[archive,parquet,root,midas]" pytest`) run on Linux, Windows and macOS for every pull request; they must pass.
+- The tests (`python -m pytest`, after `python -m pip install -e ".[archive,parquet,root,midas]" pytest`) run on Linux and Windows for every pull request; they must pass. macOS runs after the merge into `develop` or `main` (and weekly): check that run, and fix a failure there with a new pull request.
 - Every public function has a `@status(...)` tag and is mentioned in a test (`tests/test_library_conventions.py` checks it).
 - The documentation (`docs/`, Sphinx) is built for every pull request that touches `docs/`, `src/` or `pyproject.toml`, with warnings as errors, and published at https://villano-lab.github.io/goldpan/ when a release reaches `main`. To build it on your computer: `python -m pip install -r docs/requirements.txt`, `python -m pip install -e ".[archive,parquet,root,midas]"`, then `python -m sphinx -b html -W --keep-going docs docs/_build/html`.
 

@@ -2,6 +2,8 @@ name: tests
 
 # Runs the tests of goldpan on Linux, Windows and macOS with every extra installed, so no test is skipped for a missing package.
 # A weekly run tells when a new release of a dependency (numpy, awkward, pyarrow, uproot, ...) breaks goldpan.
+# Pull requests run Linux and Windows only: GitHub's macOS machines often take many minutes to start. macOS runs after the merge
+# (push to develop or main), weekly, and by hand (Run workflow).
 
 on:
   pull_request:
@@ -24,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
