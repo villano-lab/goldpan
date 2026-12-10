@@ -27,14 +27,14 @@ evidence = "wiring table of the experiment, page 3"
 [detectors."MYDET".idx]         # arguments of idx.read
 channels = { A = [0, 0], B = [0, 1] }
 
-[detectors."MYDET".midas]       # arguments of midas.read
+[detectors."MYDET".midas]       # arguments of midas.read (SuperCDMS MIDAS files)
 detector_id = 1
 channels = { A = 0, B = 1 }
 ```
 
 - **A readout** needs all three numbers. There are no defaults.
 - **A detector** names its readout. `number` is the detector number in the data files, if they have one.
-- **A table named after a file format** (`.idx`, `.midas`, or the name of your own adapter) holds the arguments of that adapter's `read` for this detector.
+- **A table named after a file format** (`.idx`, `.midas` for SuperCDMS MIDAS files, or the name of your own adapter) holds the arguments of that adapter's `read` for this detector.
 - **Every record needs `status` and `evidence`.** `status` is `"confirmed"` when a file or a document says so, and `"inferred"` when it is your estimate. `evidence` says where the value comes from, so that the next person can judge it.
 
 Other keys of a detector are `type_code`, `tower`, `plane`, `odb_name`, `description` and `series`; of a readout, `description` and `series`. An unknown key is an error, and so is a name defined twice. {py:mod}`goldpan.registry` specifies the format.
